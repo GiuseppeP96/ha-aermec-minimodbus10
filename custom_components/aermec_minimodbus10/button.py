@@ -43,9 +43,16 @@ class StopIndoorUnits(CoordinatorEntity, ButtonEntity):
             else "Spegni tutte le unità interne del gateway"
         )
 
+    @property
+    def available(self):
+        return super().available and (
+            self.system is None
+            or self.system in self.coordinator.data["outdoor"]
+        )
+
     async def async_press(self):
-        if not self.coordinator.last_update_success:
-            raise HomeAssistantError("Gateway unavailable; no commands sent")
+        if not self.available:
+            raise HomeAssistantError("Gateway or outdoor system unavailable; no commands sent")
         try:
             result = await self.coordinator.gateway.turn_off_indoor_units(self.system)
         except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:

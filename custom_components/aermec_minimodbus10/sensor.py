@@ -49,5 +49,9 @@ class MiniSensor(CoordinatorEntity, SensorEntity):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
+    def available(self):
+        return super().available and self.unit in self.coordinator.data[self.kind]
+
+    @property
     def native_value(self):
         return self.coordinator.data[self.kind].get(self.unit, {}).get(self.key)

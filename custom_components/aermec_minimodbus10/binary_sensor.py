@@ -53,5 +53,9 @@ class MiniBinarySensor(CoordinatorEntity, BinarySensorEntity):
             self._attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     @property
+    def available(self):
+        return super().available and self.unit in self.coordinator.data[self.kind]
+
+    @property
     def is_on(self):
         return self.coordinator.data[self.kind].get(self.unit, {}).get(self.key)

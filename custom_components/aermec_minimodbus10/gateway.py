@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from .protocol import (
     INDOOR_PRESENCE_COIL, OUTDOOR_PRESENCE_COIL,
@@ -10,40 +11,57 @@ from .protocol import (
     MODE_WRITE, FAN_WRITE, signed_tenths, temperature_word,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 
 class GatewayError(Exception):
     """Communication or validation failure."""
+
+
+class GatewayResponseError(GatewayError):
+    """The gateway returned a Modbus exception response."""
 
 
 class Gateway:
     def __init__(self, client, slave: int, write_enabled: bool = False):
         if not 1 <= slave <= 247:
             raise ValueError("Modbus address must be 1..247")
-        self.client = client
+        self._client_factory = client if callable(client) else None
+        self.client = None if self._client_factory else client
         self.slave = slave
         self.write_enabled = write_enabled
         self.lock = asyncio.Lock()
         self._last_request_end = None
 
     async def _request(self, method: str, address: int, *, count=None, values=None):
-        if not self.client.connected and not await self.client.connect():
-            raise GatewayError("Could not connect")
         kwargs = {"device_id": self.slave}
         if count is not None:
             kwargs["count"] = count
         if values is not None:
             kwargs["values"] = values
         loop = asyncio.get_running_loop()
-        if self._last_request_end is not None:
-            delay = 0.005 - (loop.time() - self._last_request_end)
-            if delay > 0:
-                await asyncio.sleep(delay)
         try:
+            if self._last_request_end is not None:
+                delay = 0.005 - (loop.time() - self._last_request_end)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            if self.client is None:
+                self.client = self._client_factory()
+            if not self.client.connected and not await self.client.connect():
+                raise GatewayError("Could not connect")
             response = await getattr(self.client, method)(address, **kwargs)
+            if response is None:
+                raise GatewayError(f"{method} at {address}: no response")
+        except asyncio.CancelledError:
+            self.close()
+            raise
+        except Exception as err:
+            self.close()
+            raise GatewayError(f"{method} at {address}: {err}") from err
         finally:
             self._last_request_end = loop.time()
-        if response is None or response.isError():
-            raise GatewayError(f"{method} at {address}: {response}")
+        if response.isError():
+            raise GatewayResponseError(f"{method} at {address}: {response}")
         return response
 
     async def scan(self):
@@ -59,37 +77,61 @@ class Gateway:
     async def update(self, indoors, outdoors):
         """Return one coherent snapshot; never retain stale values on failure."""
         async with self.lock:
-            result = {"indoor": {}, "outdoor": {}}
+            result = {"indoor": {}, "outdoor": {}, "limits": {}}
             for unit in indoors:
-                r = await self._request("read_holding_registers", indoor_word(unit, 102), count=17)
-                status = decode_indoor(r.registers)
-                c = await self._request("read_coils", indoor_coil(unit, 309), count=11)
-                if len(c.bits) < 11:
-                    raise GatewayError("Incomplete indoor diagnostic response")
-                status.update(communication_error=c.bits[0], general_error=c.bits[10])
-                result["indoor"][unit] = status
+                try:
+                    r = await self._request("read_holding_registers", indoor_word(unit, 102), count=17)
+                    status = decode_indoor(r.registers)
+                    c = await self._request("read_coils", indoor_coil(unit, 309), count=11)
+                    if len(c.bits) < 11:
+                        raise ValueError("Incomplete indoor diagnostic response")
+                    status.update(communication_error=c.bits[0], general_error=c.bits[10])
+                    result["indoor"][unit] = status
+                except (GatewayResponseError, ValueError, IndexError) as err:
+                    _LOGGER.warning("Indoor unit %s update failed: %s", unit, err)
+                    continue
             for system in outdoors:
-                r = await self._request("read_holding_registers", outdoor_word(system, 3303), count=6)
-                c = await self._request("read_coils", outdoor_coil(system, 8488), count=12)
-                if len(r.registers) < 6 or len(c.bits) < 12:
-                    raise GatewayError("Incomplete outdoor response")
-                t = signed_tenths(r.registers[4])
-                result["outdoor"][system] = {
-                    "running_indoor_count": r.registers[0],
-                    "system_mode": r.registers[3],
-                    "ambient_temperature": t if -35 <= t <= 155 else None,
-                    "emergency_mode": r.registers[5],
-                    "communication_error": c.bits[0],
-                    "refrigerant_loss": c.bits[1],
-                    "board_communication_error": c.bits[2],
-                    "phase_sequence_protection": c.bits[3],
-                    "shutdown_failure": c.bits[9],
-                    "unit_communication_error": c.bits[10],
-                    "compressor_running": c.bits[6],
-                    "general_error": c.bits[7],
-                    "gateway_communication_error": c.bits[8],
-                    "defrosting": c.bits[11],
-                }
+                try:
+                    r = await self._request("read_holding_registers", outdoor_word(system, 3303), count=6)
+                    c = await self._request("read_coils", outdoor_coil(system, 8488), count=12)
+                    if len(r.registers) < 6 or len(c.bits) < 12:
+                        raise ValueError("Incomplete outdoor response")
+                    t = signed_tenths(r.registers[4])
+                    result["outdoor"][system] = {
+                        "running_indoor_count": r.registers[0],
+                        "system_mode": r.registers[3],
+                        "ambient_temperature": t if -35 <= t <= 155 else None,
+                        "emergency_mode": r.registers[5],
+                        "communication_error": c.bits[0],
+                        "refrigerant_loss": c.bits[1],
+                        "board_communication_error": c.bits[2],
+                        "phase_sequence_protection": c.bits[3],
+                        "shutdown_failure": c.bits[9],
+                        "unit_communication_error": c.bits[10],
+                        "compressor_running": c.bits[6],
+                        "general_error": c.bits[7],
+                        "gateway_communication_error": c.bits[8],
+                        "defrosting": c.bits[11],
+                    }
+                except (GatewayResponseError, ValueError, IndexError) as err:
+                    _LOGGER.warning("Outdoor system %s update failed: %s", system, err)
+                    continue
+                if self.write_enabled:
+                    limits = {}
+                    for kind, word in (("capacity", 3302), ("demand", 3305)):
+                        try:
+                            response = await self._request(
+                                "read_holding_registers", outdoor_word(system, word), count=1
+                            )
+                            if len(response.registers) == 1:
+                                value = response.registers[0]
+                                if 30 <= value <= 100 or (kind == "demand" and value == 0):
+                                    limits[kind] = value
+                        except GatewayResponseError:
+                            continue
+                    result["limits"][system] = limits
+            if (indoors or outdoors) and not result["indoor"] and not result["outdoor"]:
+                raise GatewayError("No discovered units responded successfully")
             return result
 
     async def turn_off_indoor_units(self, system=None):
@@ -210,4 +252,11 @@ class Gateway:
             await self._request("write_registers", indoor_word(unit, word), values=[raw])
 
     def close(self):
-        self.client.close()
+        if self.client is not None:
+            client = self.client
+            if self._client_factory is not None:
+                self.client = None
+            try:
+                client.close()
+            except Exception:
+                _LOGGER.debug("Error closing Modbus client", exc_info=True)

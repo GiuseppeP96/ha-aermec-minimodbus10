@@ -46,6 +46,10 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
             self._attr_hvac_modes = []
 
     @property
+    def available(self):
+        return super().available and self.unit in self.coordinator.data["indoor"]
+
+    @property
     def _status(self):
         return self.coordinator.data["indoor"].get(self.unit, {})
 
@@ -81,8 +85,8 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
         }
 
     async def _write(self, command, value):
-        if not self.coordinator.last_update_success:
-            raise HomeAssistantError("Gateway unavailable; command not sent")
+        if not self.available:
+            raise HomeAssistantError("Indoor unit unavailable; command not sent")
         try:
             await self.coordinator.gateway.write(self.unit, command, value)
         except (GatewayError, ModbusException, ValueError, OSError, TimeoutError) as err:

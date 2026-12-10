@@ -41,13 +41,15 @@ predefinita e create solo se le scritture sono abilitate:
   30–100%, e limite potenza richiesta (word 3305 + 10 × (sistema − 1)),
   0 oppure 30–100%. Entrambi sono leggibili e scrivibili.
 - Sul gateway: comando limite potenza richiesta globale (word 3466),
-  0 oppure 30–100%. È **solo scrivibile**: l'entità non mostra un valore
-  confermato e l'azione può interessare più sistemi.
+  0 oppure 30–100%. È **solo scrivibile**: l'entità mostra l'ultimo comando
+  confermato dal gateway durante la sessione corrente, non un valore riletto.
+  Il comando può interessare più sistemi e non conferma l'effetto fisico.
 
 I valori sono interi; 1–29 non sono ammessi per i limiti di richiesta.
 Il significato del valore 0 non è precisato nel manuale: non va assunto come
-disabilitazione. Le letture opzionali non fanno parte del polling principale;
-una lettura non valida o fallita presenta il valore come sconosciuto.
+disabilitazione. I limiti di sistema vengono letti durante l'aggiornamento
+del coordinatore quando le scritture sono abilitate. Un registro rifiutato o
+non valido rende indisponibile la relativa entità.
 
 Il protocollo (§5.2, punti 33–34) precisa che l'efficacia dipende dal
 modello e dalla rete; il manuale MVAM (§9) descrive l'inverter ma non conferma
@@ -74,6 +76,14 @@ Il gateway MiniModbus10 è nativamente RTU RS485: la scelta TCP o RTU su TCP dip
 
 La scansione iniziale crea le entità corrispondenti alle coil di presenza rilevate; gli errori iniziali del gateway possono richiedere un successivo tentativo. La scansione non aggiorna automaticamente l'elenco delle unità durante il funzionamento.
 
+La scansione ha un timeout complessivo di 30 secondi e ogni aggiornamento di
+120 secondi. Dopo un errore di trasporto o una richiesta annullata, il client
+viene ricreato al tentativo successivo; le scritture fallite non vengono
+ripetute automaticamente. Risposte Modbus negative o dati incompleti di una
+singola unità rendono indisponibile quella unità senza bloccare le altre;
+un errore di trasporto può invece rendere indisponibile l'intero aggiornamento.
+La riconnessione deve ancora essere verificata sul gateway reale.
+
 ## Test offline
 
 Dalla radice del progetto:
@@ -86,4 +96,4 @@ I test usano un client simulato e non verificano Home Assistant, la versione eff
 
 ## Stato del progetto
 
-Il repository GitHub indicato nel manifest è previsto, ma potrebbe non essere ancora stato creato. Nessuna compatibilità con modelli specifici o versioni di Home Assistant è stata certificata.
+Il repository GitHub è indicato nel manifest. Nessuna compatibilità con modelli specifici o versioni di Home Assistant è stata certificata.

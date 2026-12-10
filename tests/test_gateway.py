@@ -147,6 +147,109 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             await g.Gateway(client, 1).scan()
 
 
+class ReliabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_all_unit_responses_fail_update(self):
+        client = Client()
+
+        async def read(*args, **kwargs):
+            return Response(error=True)
+
+        client.read_holding_registers = read
+        with self.assertRaises(g.GatewayError):
+            await g.Gateway(client, 1).update([1], [1])
+
+    async def test_invalid_optional_limit_does_not_hide_outdoor(self):
+        client = Client()
+        original = client.read_holding_registers
+
+        async def read(address, *, count, device_id):
+            if address in (3302, 3305):
+                return Response(registers=[25])
+            return await original(address, count=count, device_id=device_id)
+
+        client.read_holding_registers = read
+        result = await g.Gateway(client, 1, True).update([], [1])
+        self.assertIn(1, result["outdoor"])
+        self.assertEqual(result["limits"][1], {})
+
+    async def test_failed_unit_does_not_hide_other_units(self):
+        client = Client()
+        original = client.read_holding_registers
+
+        async def read(address, *, count, device_id):
+            if address == 102:
+                return Response(error=True)
+            return await original(address, count=count, device_id=device_id)
+
+        client.read_holding_registers = read
+        result = await g.Gateway(client, 1).update([1, 2], [1])
+        self.assertNotIn(1, result["indoor"])
+        self.assertIn(2, result["indoor"])
+        self.assertIn(1, result["outdoor"])
+
+    async def test_optional_limit_failure_does_not_hide_outdoor(self):
+        client = Client()
+        original = client.read_holding_registers
+
+        async def read(address, *, count, device_id):
+            if address == 3302:
+                return Response(error=True)
+            if address == 3305:
+                return Response(registers=[80])
+            return await original(address, count=count, device_id=device_id)
+
+        client.read_holding_registers = read
+        result = await g.Gateway(client, 1, True).update([], [1])
+        self.assertIn(1, result["outdoor"])
+        self.assertEqual(result["limits"][1], {"demand": 80})
+
+    async def test_transport_failure_recreates_client_without_retrying_write(self):
+        clients = []
+
+        class Broken(Client):
+            async def write_registers(self, address, *, values, device_id):
+                self.calls.append(("write", address))
+                raise OSError("connection lost")
+
+        def factory():
+            client = Broken() if not clients else Client()
+            clients.append(client)
+            return client
+
+        gateway = g.Gateway(factory, 1, True)
+        with self.assertRaises(g.GatewayError):
+            await gateway.write(1, "power", False)
+        self.assertEqual(len(clients), 1)
+        self.assertEqual(clients[0].calls, [("write", 102)])
+        await gateway.scan()
+        self.assertEqual(len(clients), 2)
+
+    async def test_cancelled_request_discards_client(self):
+        started = asyncio.Event()
+        clients = []
+
+        class Hanging(Client):
+            async def read_coils(self, address, *, count, device_id):
+                started.set()
+                await asyncio.Event().wait()
+
+        def factory():
+            client = Hanging() if not clients else Client()
+            clients.append(client)
+            return client
+
+        gateway = g.Gateway(factory, 1)
+        task = asyncio.create_task(gateway.scan())
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertIsNone(gateway.client)
+        self.assertFalse(clients[0].connected)
+        await gateway.scan()
+        self.assertEqual(len(clients), 2)
+
+
 class LimitTests(unittest.IsolatedAsyncioTestCase):
     async def test_system_read_and_all_write_addresses(self):
         client = Client()

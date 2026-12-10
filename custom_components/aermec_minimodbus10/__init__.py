@@ -1,6 +1,7 @@
 """Aermec MINIMODBUS10 Home Assistant integration."""
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 
@@ -34,27 +35,32 @@ class MiniCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         try:
-            return await self.gateway.update(self.indoors, self.outdoors)
+            async with asyncio.timeout(120):
+                return await self.gateway.update(self.indoors, self.outdoors)
         except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:
             raise UpdateFailed(f"MINIMODBUS10 communication error: {err}") from err
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = entry.data
-    if data["transport"] == "serial":
-        client = AsyncModbusSerialClient(
-            port=data["serial_port"], baudrate=data["baudrate"],
-            bytesize=8, parity="N", stopbits=1, timeout=3, retries=0,
-        )
-    else:
+
+    def client_factory():
+        if data["transport"] == "serial":
+            return AsyncModbusSerialClient(
+                port=data["serial_port"], baudrate=data["baudrate"],
+                bytesize=8, parity="N", stopbits=1, timeout=3, retries=0,
+            )
         kwargs = {"host": data["host"], "port": data["port"], "timeout": 3, "retries": 0}
         if data["transport"] == "rtu_tcp":
             kwargs["framer"] = FramerType.RTU
-        client = AsyncModbusTcpClient(**kwargs)
+        return AsyncModbusTcpClient(**kwargs)
 
-    gateway = Gateway(client, data["slave"], data["write_enabled"])
+    gateway = Gateway(client_factory, data["slave"], data["write_enabled"])
     try:
-        indoors, outdoors = await gateway.scan()
+        async with asyncio.timeout(30):
+            indoors, outdoors = await gateway.scan()
+        if not indoors and not outdoors:
+            raise GatewayError("No indoor units or outdoor systems detected")
         coordinator = MiniCoordinator(hass, entry, gateway, indoors, outdoors)
         await coordinator.async_config_entry_first_refresh()
     except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:
