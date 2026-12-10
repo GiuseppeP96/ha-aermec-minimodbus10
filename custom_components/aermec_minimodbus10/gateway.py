@@ -87,6 +87,13 @@ class Gateway:
                         raise ValueError("Incomplete indoor diagnostic response")
                     status.update(communication_error=c.bits[0], general_error=c.bits[10])
                     result["indoor"][unit] = status
+                    if self.write_enabled:
+                        try:
+                            shield = await self._request("read_coils", indoor_coil(unit, 305), count=1)
+                            if shield.bits and isinstance(shield.bits[0], bool):
+                                status["on_shield"] = shield.bits[0]
+                        except GatewayResponseError as err:
+                            _LOGGER.warning("Indoor unit %s ON shield unavailable: %s", unit, err)
                 except (GatewayResponseError, ValueError, IndexError) as err:
                     _LOGGER.warning("Indoor unit %s update failed: %s", unit, err)
                     continue
@@ -198,6 +205,19 @@ class Gateway:
                 except Exception as err:
                     failures[unit] = f"readback failed ({type(err).__name__})"
             return {"targeted": units, "failures": failures}
+
+    async def write_on_shield(self, unit, enabled):
+        """Set the individual ON shield with FC15 and verify coil readback."""
+        if not self.write_enabled:
+            raise GatewayError("Writes disabled in configuration")
+        if not isinstance(enabled, bool) or isinstance(unit, bool) or not isinstance(unit, int):
+            raise ValueError("Invalid indoor unit or shield value")
+        address = indoor_coil(unit, 305)
+        async with self.lock:
+            await self._request("write_coils", address, values=[enabled])
+            response = await self._request("read_coils", address, count=1)
+            if not response.bits or not isinstance(response.bits[0], bool) or response.bits[0] != enabled:
+                raise GatewayError("ON shield readback not confirmed")
 
     async def read_system_limit(self, system, kind):
         """Read an optional system limit without affecting the main poll."""

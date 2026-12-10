@@ -10,7 +10,7 @@ Integrazione custom indipendente, ispirata all'organizzazione di [daikin_d3net](
 - Scansione delle unità interne ed esterne all'avvio; ricaricare l'integrazione dopo modifiche alla topologia.
 - Un dispositivo e un'entità climate per unità interna individuata. Il dispositivo interno viene collegato alla rispettiva unità esterna quando il registro di associazione è disponibile.
 - Diagnostica di unità esterne: temperatura ambiente, conteggio unità interne in funzione, modo operativo, stato compressore, sbrinamento e alcuni allarmi. Diagnostica delle unità interne e temperatura di mandata.
-- Comandi individuali di modo, accensione/spegnimento e temperatura **solo se abilitati esplicitamente**. Non sono esposti comandi di emergenza, gruppo o blocco remoto. Le modalità disponibili dipendono dal modello e dalle condizioni dell'impianto; il gateway può rifiutare o non applicare un comando.
+- Comandi individuali di modo, accensione/spegnimento, temperatura e blocco sperimentale della sola accensione **solo se abilitati esplicitamente**. Non sono esposti comandi di emergenza, gruppo o blocco remoto completo. Le modalità disponibili dipendono dal modello e dalle condizioni dell'impianto; il gateway può rifiutare o non applicare un comando.
 - La velocità effettiva della ventola è esposta come diagnostica. Il comando della ventola è disponibile solo con scritture abilitate; la velocità effettiva non coincide necessariamente con l'impostazione richiesta. Le funzioni avanzate non sono ancora esposte.
 
 ## Spegnimento delle unità interne
@@ -31,6 +31,39 @@ Il manuale MVAM (§1) avverte di non spegnere l'unità prima di cinque minuti
 dall'avvio. L'integrazione non conosce il tempo di funzionamento e **non applica
 automaticamente questo vincolo**. Non usare questi pulsanti su impianti in
 esercizio prima del collaudo e della verifica con personale qualificato.
+
+## Blocco dell'accensione locale (sperimentale)
+
+Con le scritture abilitate è disponibile, per ogni unità interna rilevata,
+uno switch **Blocco accensione locale (sperimentale)**, disabilitato nel
+registro entità per impostazione predefinita. Lo switch usa la coil
+`305 + 64 × (n − 1)` (shielding ON): ON richiede il blocco dell'accensione,
+OFF ne richiede la rimozione. Non invia comandi di accensione o spegnimento.
+Il bit 292 è invece un blocco remoto distinto e non è implementato. Non è
+implementato nemmeno il comando di blocco globale, solo scrivibile.
+
+La scrittura usa FC15 e viene seguita dalla lettura della coil. Una lettura
+corrispondente indica il valore riferito dal gateway, non dimostra che
+l'unità o il suo comando locale abbiano applicato il blocco. Un errore o un
+timeout dopo la scrittura lascia l'esito incerto: controllare lo stato prima
+di intervenire. Se la lettura della coil fallisce, lo switch diventa
+indisponibile quando il coordinatore aggiorna i dati.
+
+Per una futura programmazione fuori orario, la sequenza da collaudare è:
+1. Spegnere le unità interessate e verificarne lo stato.
+2. Richiedere il blocco dell'accensione per le singole unità e verificare
+   il risultato, segnalando eventuali errori o unità non disponibili.
+3. All'inizio dell'orario consentito, rimuovere il blocco senza inviare ON.
+
+Non è installata alcuna automazione oraria. Le unità non rilevate o non
+raggiungibili possono non ricevere i comandi. Una conferma immediata di OFF
+non garantisce l'arresto fisico. Il manuale MVAM avverte di non spegnere
+l'unità prima di cinque minuti dall'avvio: l'integrazione non applica questo
+vincolo. Il manuale del gateway segnala che lo shield ON interferisce con il
+timer locale; permanenza dopo riavvii, effetti su telecomandi e priorità di
+altri controlli vanno verificati con Aermec e con personale qualificato su
+una sola unità prima di qualsiasi automazione. Prevedere segnalazioni e una
+procedura manuale di sblocco; non usare l'arresto di emergenza per gli orari.
 
 ## Limite di potenza
 
