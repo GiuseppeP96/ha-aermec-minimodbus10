@@ -34,12 +34,27 @@ esercizio prima del collaudo e della verifica con personale qualificato.
 
 ## Limite di potenza
 
-Il manuale MVAM (§9) descrive la modulazione inverter, ma non conferma la
-regolazione tramite Modbus sulla MVAM5041T. Il protocollo MINIMODBUS10 (§5.2,
-punti 33-34 e tabelle a pagina 26) descrive limiti ai registri 3302 e 3305
-per il sistema 1, specificando che la loro efficacia dipende dal modello.
-Non è esposto alcun comando per questi registri: richiedere conferma ad
-Aermec per modello, firmware, gateway e rete CAN effettivi.
+Sono disponibili entità numeriche sperimentali, disabilitate per impostazione
+predefinita e create solo se le scritture sono abilitate:
+
+- Per ogni sistema esterno: limite capacità (word 3302 + 10 × (sistema − 1),
+  30–100%, e limite potenza richiesta (word 3305 + 10 × (sistema − 1)),
+  0 oppure 30–100%. Entrambi sono leggibili e scrivibili.
+- Sul gateway: comando limite potenza richiesta globale (word 3466),
+  0 oppure 30–100%. È **solo scrivibile**: l'entità non mostra un valore
+  confermato e l'azione può interessare più sistemi.
+
+I valori sono interi; 1–29 non sono ammessi per i limiti di richiesta.
+Il significato del valore 0 non è precisato nel manuale: non va assunto come
+disabilitazione. Le letture opzionali non fanno parte del polling principale;
+una lettura non valida o fallita presenta il valore come sconosciuto.
+
+Il protocollo (§5.2, punti 33–34) precisa che l'efficacia dipende dal
+modello e dalla rete; il manuale MVAM (§9) descrive l'inverter ma non conferma
+questi controlli per MVAM5041T. Una risposta o rilettura del gateway non
+dimostra che la macchina applichi il limite, né che si tratti di un limite
+garantito sui kW elettrici. Verificare con Aermec e personale qualificato,
+iniziando in sola lettura e usando una misura elettrica indipendente.
 
 ## Protocollo e precauzioni
 

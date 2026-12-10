@@ -157,6 +157,35 @@ class Gateway:
                     failures[unit] = f"readback failed ({type(err).__name__})"
             return {"targeted": units, "failures": failures}
 
+    async def read_system_limit(self, system, kind):
+        """Read an optional system limit without affecting the main poll."""
+        if kind not in ("capacity", "demand"):
+            raise ValueError("Unsupported limit")
+        address = outdoor_word(system, 3302 if kind == "capacity" else 3305)
+        async with self.lock:
+            result = await self._request("read_holding_registers", address, count=1)
+            if len(result.registers) != 1:
+                raise GatewayError("Incomplete limit response")
+            return result.registers[0]
+
+    async def write_limit(self, system, kind, value):
+        """Write a documented limit; the gateway's response is not physical feedback."""
+        if not self.write_enabled:
+            raise GatewayError("Writes disabled in configuration")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value not in range(0, 101):
+            raise ValueError("Limit must be a whole percentage")
+        raw = int(value)
+        if kind == "capacity" and system is not None and 30 <= raw <= 100:
+            address = outdoor_word(system, 3302)
+        elif kind == "demand" and system is not None and (raw == 0 or 30 <= raw <= 100):
+            address = outdoor_word(system, 3305)
+        elif kind == "gateway_demand" and system is None and (raw == 0 or 30 <= raw <= 100):
+            address = 3466
+        else:
+            raise ValueError("Invalid limit, scope or value")
+        async with self.lock:
+            await self._request("write_registers", address, values=[raw])
+
     async def write(self, unit: int, command: str, value):
         """Write only documented individual-unit registers using FC16."""
         if not self.write_enabled:

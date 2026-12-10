@@ -147,6 +147,58 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             await g.Gateway(client, 1).scan()
 
 
+class LimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_system_read_and_all_write_addresses(self):
+        client = Client()
+        async def read(address, *, count, device_id):
+            client.calls.append(("read_holding_registers", address, count, device_id))
+            return Response(registers=[75])
+        client.read_holding_registers = read
+        gateway = g.Gateway(client, 7, True)
+        self.assertEqual(await gateway.read_system_limit(2, "capacity"), 75)
+        self.assertEqual(await gateway.read_system_limit(16, "demand"), 75)
+        await gateway.write_limit(2, "capacity", 30)
+        await gateway.write_limit(16, "demand", 0)
+        await gateway.write_limit(None, "gateway_demand", 100)
+        self.assertEqual(client.calls, [
+            ("read_holding_registers", 3312, 1, 7),
+            ("read_holding_registers", 3455, 1, 7),
+            ("write_registers", 3312, [30], 7),
+            ("write_registers", 3455, [0], 7),
+            ("write_registers", 3466, [100], 7),
+        ])
+
+    async def test_invalid_values_and_disabled_writes(self):
+        client = Client()
+        gateway = g.Gateway(client, 1)
+        with self.assertRaises(g.GatewayError):
+            await gateway.write_limit(1, "capacity", 50)
+        gateway.write_enabled = True
+        for system, kind, value in (
+            (1, "capacity", 0), (1, "capacity", 29),
+            (1, "demand", 1), (None, "gateway_demand", 29),
+            (1, "demand", 30.5), (1, "demand", True),
+            (1, "demand", 101), (1, "gateway_demand", 50),
+            (None, "demand", 50), (1, "invalid", 50),
+            (0, "capacity", 50), (17, "demand", 50),
+        ):
+            with self.subTest(system=system, kind=kind, value=value):
+                with self.assertRaises(ValueError):
+                    await gateway.write_limit(system, kind, value)
+        self.assertEqual(client.calls, [])
+
+    async def test_limit_read_failures(self):
+        client = Client()
+        async def short(*args, **kwargs):
+            return Response(registers=[])
+        client.read_holding_registers = short
+        gateway = g.Gateway(client, 1)
+        with self.assertRaises(g.GatewayError):
+            await gateway.read_system_limit(1, "capacity")
+        with self.assertRaises(ValueError):
+            await gateway.read_system_limit(1, "gateway_demand")
+
+
 class ShutdownClient(Client):
     def __init__(self, associations, failed=(), unconfirmed=()):
         super().__init__()
