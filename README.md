@@ -1,2 +1,46 @@
-# ha-aermec-minimodbus10
-Experimental Home Assistant integration for Aermec MINIMODBUS10
+# Aermec MINIMODBUS10 — integrazione Home Assistant
+
+**Prototipo sperimentale: non collaudato su Home Assistant né su gateway o impianti reali.** Non utilizzare per il controllo di impianti in esercizio prima di aver verificato indirizzi, valori e modalità con il produttore e su un impianto di prova. Le scritture sono disabilitate per impostazione predefinita.
+
+Integrazione custom indipendente, ispirata all'organizzazione di [daikin_d3net](https://github.com/martinstafford/daikin_d3net), basata sul manuale Aermec MINIMODBUS10 protocollo 2.2, documento 5389978_02.
+
+## Funzionalità previste
+
+- Trasporti configurabili: RTU seriale RS485 (default 9600 8N1), Modbus TCP e RTU su TCP tramite convertitore compatibile.
+- Scansione delle unità interne ed esterne all'avvio; ricaricare l'integrazione dopo modifiche alla topologia.
+- Un dispositivo e un'entità climate per unità interna individuata. Il dispositivo interno viene collegato alla rispettiva unità esterna quando il registro di associazione è disponibile.
+- Diagnostica di unità esterne: temperatura ambiente, conteggio unità interne in funzione, modo operativo, stato compressore, sbrinamento e alcuni allarmi. Diagnostica delle unità interne e temperatura di mandata.
+- Comandi individuali di modo, accensione/spegnimento e temperatura **solo se abilitati esplicitamente**. Non sono esposti comandi di emergenza, gruppo o blocco remoto. Le modalità disponibili dipendono dal modello e dalle condizioni dell'impianto; il gateway può rifiutare o non applicare un comando.
+- La velocità effettiva della ventola è esposta come diagnostica. Il comando della ventola è disponibile solo con scritture abilitate; la velocità effettiva non coincide necessariamente con l'impostazione richiesta. Le funzioni avanzate non sono ancora esposte.
+
+## Protocollo e precauzioni
+
+La scansione legge le coil di presenza 88–103 e 120–247 con FC01. Le letture usano FC03; le scritture di singoli registri usano FC16. Indirizzi zero-based. Modalità e velocità della ventola hanno codifiche **diverse in lettura e scrittura**. Il componente non invia broadcast.
+
+Le temperature ambiente ai word 116 e 3307 sono descritte dal manuale come valori in decimi e «floating-point type», ma l'esatta rappresentazione del segno in un singolo registro non è chiarita. Il prototipo interpreta il registro come intero con segno a 16 bit: **questa è un'ipotesi da verificare su hardware**, in particolare per valori negativi e codici speciali.
+
+I dati letti potrebbero non indicare se un comando è stato effettivamente applicato. Il passaggio a una modalità attiva invia due scritture distinte (modo e accensione): una può riuscire e l'altra fallire. Non utilizzare questa funzione su macchine in produzione finché non è stata collaudata.
+
+Il protocollo prevede una sola stazione master su RS485: evitare accessi concorrenti da BMS, Node-RED o altri client, e verificare l'architettura del convertitore TCP/seriale. Non esporre Modbus direttamente su Internet.
+
+## Installazione manuale per test
+
+Copiare `custom_components/aermec_minimodbus10` nella cartella `config/custom_components` di un'istanza Home Assistant di test e riavviare. Aggiungere «Aermec MINIMODBUS10» da Dispositivi e servizi. Selezionare trasporto, indirizzo del gateway, porta seriale o host/porta TCP; lasciare disabilitate le scritture.
+
+Il gateway MiniModbus10 è nativamente RTU RS485: la scelta TCP o RTU su TCP dipende dal convertitore impiegato. La compatibilità della dipendenza `pymodbus` e della porta seriale con l'installazione Home Assistant non è ancora stata verificata.
+
+La scansione iniziale crea le entità corrispondenti alle coil di presenza rilevate; gli errori iniziali del gateway possono richiedere un successivo tentativo. La scansione non aggiorna automaticamente l'elenco delle unità durante il funzionamento.
+
+## Test offline
+
+Dalla radice del progetto:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+I test usano un client simulato e non verificano Home Assistant, la versione effettiva di pymodbus, il convertitore o il comportamento dell'impianto. La prima prova reale deve essere **in sola lettura**, confrontando i valori con il pannello locale e il manuale. Verificare riconnessioni, diagnostica, associazione delle unità e codifica delle temperature prima di considerare qualsiasi prova di scrittura.
+
+## Stato del progetto
+
+Il repository GitHub indicato nel manifest è previsto, ma potrebbe non essere ancora stato creato. Nessuna compatibilità con modelli specifici o versioni di Home Assistant è stata certificata.

@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aermec MINIMODBUS10",
+        "description": "Configurazione iniziale. Le scritture devono essere abilitate solo dopo il collaudo in lettura.",
+        "data": {
+          "name": "Nome",
+          "transport": "Trasporto (serial, tcp, rtu_tcp)",
+          "slave": "Indirizzo Modbus del gateway",
+          "interval": "Intervallo di aggiornamento (secondi)",
+          "write_enabled": "Abilita i comandi Modbus"
+        }
+      },
+      "connection": {
+        "title": "Connessione al gateway",
+        "data": {
+          "serial_port": "Porta seriale",
+          "baudrate": "Velocità seriale",
+          "host": "Indirizzo host",
+          "port": "Porta TCP"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Il gateway è già configurato."
+    }
+  }
+}

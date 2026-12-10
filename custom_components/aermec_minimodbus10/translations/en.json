@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aermec MINIMODBUS10",
+        "description": "Initial setup. Enable writes only after read-only commissioning.",
+        "data": {
+          "name": "Name",
+          "transport": "Transport (serial, tcp, rtu_tcp)",
+          "slave": "Gateway Modbus address",
+          "interval": "Polling interval (seconds)",
+          "write_enabled": "Enable Modbus commands"
+        }
+      },
+      "connection": {
+        "title": "Gateway connection",
+        "data": {
+          "serial_port": "Serial port",
+          "baudrate": "Serial baud rate",
+          "host": "Host",
+          "port": "TCP port"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured."
+    }
+  }
+}
