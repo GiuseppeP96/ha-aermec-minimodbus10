@@ -13,6 +13,34 @@ Integrazione custom indipendente, ispirata all'organizzazione di [daikin_d3net](
 - Comandi individuali di modo, accensione/spegnimento e temperatura **solo se abilitati esplicitamente**. Non sono esposti comandi di emergenza, gruppo o blocco remoto. Le modalità disponibili dipendono dal modello e dalle condizioni dell'impianto; il gateway può rifiutare o non applicare un comando.
 - La velocità effettiva della ventola è esposta come diagnostica. Il comando della ventola è disponibile solo con scritture abilitate; la velocità effettiva non coincide necessariamente con l'impostazione richiesta. Le funzioni avanzate non sono ancora esposte.
 
+## Spegnimento delle unità interne
+
+Quando le scritture sono abilitate, sono disponibili due pulsanti sperimentali,
+disabilitati nel registro entità per impostazione predefinita: uno per le unità
+interne associate a un sistema esterno e uno per tutte le unità interne rilevate
+dal gateway. Entrambi inviano singoli comandi OFF tramite FC16 al registro 102
+di ciascuna unità, non il comando di gruppo né l'arresto di emergenza.
+
+La selezione per sistema si interrompe prima di scrivere se un'associazione non
+è valida. Una scansione può non rilevare unità assenti o non comunicanti: il
+comando generale non garantisce che tutte le unità fisiche siano spente. Vengono
+segnalati errori e mancate conferme immediate, ma la rilettura del registro non
+certifica l'arresto fisico del compressore; il risultato può essere parziale.
+
+Il manuale MVAM (§1) avverte di non spegnere l'unità prima di cinque minuti
+dall'avvio. L'integrazione non conosce il tempo di funzionamento e **non applica
+automaticamente questo vincolo**. Non usare questi pulsanti su impianti in
+esercizio prima del collaudo e della verifica con personale qualificato.
+
+## Limite di potenza
+
+Il manuale MVAM (§9) descrive la modulazione inverter, ma non conferma la
+regolazione tramite Modbus sulla MVAM5041T. Il protocollo MINIMODBUS10 (§5.2,
+punti 33-34 e tabelle a pagina 26) descrive limiti ai registri 3302 e 3305
+per il sistema 1, specificando che la loro efficacia dipende dal modello.
+Non è esposto alcun comando per questi registri: richiedere conferma ad
+Aermec per modello, firmware, gateway e rete CAN effettivi.
+
 ## Protocollo e precauzioni
 
 La scansione legge le coil di presenza 88–103 e 120–247 con FC01. Le letture usano FC03; le scritture di singoli registri usano FC16. Indirizzi zero-based. Modalità e velocità della ventola hanno codifiche **diverse in lettura e scrittura**. Il componente non invia broadcast.

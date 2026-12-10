@@ -12,6 +12,10 @@ INDOOR = {
 OUTDOOR = {
     "communication_error": ("Communication fault", True),
     "refrigerant_loss": ("Refrigerant loss protection", True),
+    "board_communication_error": ("Main board to drive board communication fault", True),
+    "phase_sequence_protection": ("Power phase sequence protection", True),
+    "shutdown_failure": ("System shutdown fault", True),
+    "unit_communication_error": ("Unit communication fault", True),
     "general_error": ("General fault", True),
     "gateway_communication_error": ("Gateway communication fault", True),
     "compressor_running": ("Compressor running", False),

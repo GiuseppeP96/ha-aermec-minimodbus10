@@ -3,6 +3,15 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
 
 
+def gateway_device(coordinator):
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{coordinator.entry.entry_id}_gateway")},
+        manufacturer="Aermec",
+        model="MINIMODBUS10",
+        name=f"{coordinator.entry.title} Gateway",
+    )
+
+
 def outdoor_identifier(coordinator, system):
     return (DOMAIN, f"{coordinator.entry.entry_id}_outdoor_{system}")
 

@@ -98,6 +98,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(data["outdoor"][1]["general_error"])
         self.assertIn(("read_coils", 309, 11, 1), client.calls)
 
+    async def test_outdoor_diagnostic_bits(self):
+        client = Client()
+        original = client.read_coils
+
+        async def diagnostic_coils(address, *, count, device_id):
+            if address == 8488:
+                return Response(bits=[False, False, True, True, False, False,
+                                      False, False, False, True, True, False])
+            return await original(address, count=count, device_id=device_id)
+
+        client.read_coils = diagnostic_coils
+        data = await g.Gateway(client, 1).update([], [1])
+        outdoor = data["outdoor"][1]
+        for key in ("board_communication_error", "phase_sequence_protection",
+                    "shutdown_failure", "unit_communication_error"):
+            self.assertTrue(outdoor[key], key)
+        self.assertFalse(outdoor["general_error"])
+        self.assertFalse(outdoor["defrosting"])
+        self.assertFalse(any(call[0] == "write_registers" for call in client.calls))
+
     async def test_writes_opt_in_and_fc16(self):
         client = Client()
         gateway = g.Gateway(client, 3)
@@ -125,6 +145,72 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         client.read_coils = bad
         with self.assertRaises(g.GatewayError):
             await g.Gateway(client, 1).scan()
+
+
+class ShutdownClient(Client):
+    def __init__(self, associations, failed=(), unconfirmed=()):
+        super().__init__()
+        self.associations = associations
+        self.failed = set(failed)
+        self.unconfirmed = set(unconfirmed)
+        self.written = set()
+
+    async def read_coils(self, address, *, count, device_id):
+        self.calls.append(("read_coils", address, count, device_id))
+        if address == 120:
+            return Response(bits=[n in self.associations for n in range(1, 129)])
+        if address == 88:
+            return Response(bits=[True] * 16)
+        return Response(bits=[False] * count)
+
+    async def read_holding_registers(self, address, *, count, device_id):
+        self.calls.append(("read_holding_registers", address, count, device_id))
+        if address >= 118 and (address - 118) % 25 == 0:
+            return Response(registers=[self.associations[(address - 118) // 25 + 1]])
+        if address >= 102 and (address - 102) % 25 == 0:
+            unit = (address - 102) // 25 + 1
+            return Response(registers=[0x55 if unit in self.written and unit not in self.unconfirmed else 0xAA])
+        raise AssertionError(f"Unexpected read: {address}")
+
+    async def write_registers(self, address, *, values, device_id):
+        self.calls.append(("write_registers", address, list(values), device_id))
+        unit = (address - 102) // 25 + 1
+        if unit in self.failed:
+            return Response(error=True)
+        self.written.add(unit)
+        return Response()
+
+
+class ShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_system_only_sends_individual_off_to_associated_units(self):
+        client = ShutdownClient({1: 1, 2: 2, 3: 1})
+        result = await g.Gateway(client, 1, True).turn_off_indoor_units(1)
+        self.assertEqual(result, {"targeted": [1, 3], "failures": {}})
+        writes = [call for call in client.calls if call[0] == "write_registers"]
+        self.assertEqual(writes, [
+            ("write_registers", 102, [0x55], 1),
+            ("write_registers", 152, [0x55], 1),
+        ])
+
+    async def test_gateway_off_and_partial_outcome(self):
+        client = ShutdownClient({1: 1, 2: 2, 3: 2}, failed={2}, unconfirmed={3})
+        result = await g.Gateway(client, 1, True).turn_off_indoor_units()
+        self.assertEqual(result["targeted"], [1, 2, 3])
+        self.assertEqual(set(result["failures"]), {2, 3})
+        self.assertIn("write failed", result["failures"][2])
+        self.assertIn("not confirmed", result["failures"][3])
+
+    async def test_unknown_association_aborts_before_any_write(self):
+        client = ShutdownClient({1: 1, 2: 0})
+        with self.assertRaises(g.GatewayError):
+            await g.Gateway(client, 1, True).turn_off_indoor_units(1)
+        self.assertFalse(any(call[0] == "write_registers" for call in client.calls))
+
+    async def test_disabled_writes_abort_before_any_request(self):
+        client = ShutdownClient({1: 1})
+        with self.assertRaises(g.GatewayError):
+            await g.Gateway(client, 1).turn_off_indoor_units()
+        self.assertEqual(client.calls, [])
 
 
 if __name__ == "__main__":

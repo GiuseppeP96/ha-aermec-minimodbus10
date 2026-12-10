@@ -81,12 +81,81 @@ class Gateway:
                     "emergency_mode": r.registers[5],
                     "communication_error": c.bits[0],
                     "refrigerant_loss": c.bits[1],
+                    "board_communication_error": c.bits[2],
+                    "phase_sequence_protection": c.bits[3],
+                    "shutdown_failure": c.bits[9],
+                    "unit_communication_error": c.bits[10],
                     "compressor_running": c.bits[6],
                     "general_error": c.bits[7],
                     "gateway_communication_error": c.bits[8],
                     "defrosting": c.bits[11],
                 }
             return result
+
+    async def turn_off_indoor_units(self, system=None):
+        """Send normal individual OFF commands, then read their reported status.
+
+        A successful Modbus write acknowledges the gateway, not the actual unit.
+        Unknown associations abort a system-specific operation before any write.
+        """
+        if not self.write_enabled:
+            raise GatewayError("Writes disabled in configuration")
+        if system is not None and not 1 <= system <= MAX_OUTDOOR_UNITS:
+            raise ValueError("Invalid outdoor system")
+
+        async with self.lock:
+            presence = await self._request(
+                "read_coils", INDOOR_PRESENCE_COIL, count=MAX_INDOOR_UNITS
+            )
+            if len(presence.bits) < MAX_INDOOR_UNITS:
+                raise GatewayError("Incomplete indoor presence response")
+            units = [n + 1 for n, present in
+                     enumerate(presence.bits[:MAX_INDOOR_UNITS]) if present]
+            if not units:
+                raise GatewayError("No indoor units detected; no commands sent")
+
+            if system is not None:
+                outside = await self._request(
+                    "read_coils", OUTDOOR_PRESENCE_COIL, count=MAX_OUTDOOR_UNITS
+                )
+                if len(outside.bits) < MAX_OUTDOOR_UNITS or not outside.bits[system - 1]:
+                    raise GatewayError("Outdoor system not detected; no commands sent")
+                selected = []
+                for unit in units:
+                    result = await self._request(
+                        "read_holding_registers", indoor_word(unit, 118), count=1
+                    )
+                    if len(result.registers) != 1 or not 1 <= result.registers[0] <= MAX_OUTDOOR_UNITS:
+                        raise GatewayError(f"Unknown association for indoor {unit}; no commands sent")
+                    if result.registers[0] == system:
+                        selected.append(unit)
+                units = selected
+                if not units:
+                    raise GatewayError("No associated indoor units found; no commands sent")
+
+            failures = {}
+            for unit in units:
+                try:
+                    # Word 102+n*25, FC16, value 0x55: normal OFF; not emergency stop.
+                    await self._request(
+                        "write_registers", indoor_word(unit, 102), values=[0x55]
+                    )
+                except Exception as err:
+                    failures[unit] = f"write failed ({type(err).__name__})"
+
+            # Immediate readback is advisory only: transitions may take longer.
+            for unit in units:
+                if unit in failures:
+                    continue
+                try:
+                    response = await self._request(
+                        "read_holding_registers", indoor_word(unit, 102), count=1
+                    )
+                    if len(response.registers) != 1 or response.registers[0] != 0x55:
+                        failures[unit] = "OFF not confirmed on immediate readback"
+                except Exception as err:
+                    failures[unit] = f"readback failed ({type(err).__name__})"
+            return {"targeted": units, "failures": failures}
 
     async def write(self, unit: int, command: str, value):
         """Write only documented individual-unit registers using FC16."""
