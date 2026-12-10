@@ -12,6 +12,26 @@
           "write_enabled": "Abilita i comandi Modbus"
         }
       },
+      "reconfigure": {
+        "title": "Riconfigura Aermec MINIMODBUS10",
+        "description": "Abilita le scritture solo dopo il collaudo in lettura.",
+        "data": {
+          "name": "Nome",
+          "transport": "Trasporto (serial, tcp, rtu_tcp)",
+          "slave": "Indirizzo Modbus del gateway",
+          "interval": "Intervallo di aggiornamento (secondi)",
+          "write_enabled": "Abilita i comandi Modbus"
+        }
+      },
+      "reconfigure_connection": {
+        "title": "Riconfigura la connessione al gateway",
+        "data": {
+          "serial_port": "Porta seriale",
+          "baudrate": "Velocità seriale",
+          "host": "Indirizzo host",
+          "port": "Porta TCP"
+        }
+      },
       "connection": {
         "title": "Connessione al gateway",
         "data": {

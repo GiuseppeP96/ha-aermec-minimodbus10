@@ -8,51 +8,101 @@ from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig,
 from .const import DOMAIN
 
 
+def _settings_schema(defaults):
+    return vol.Schema({
+        vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "Aermec MINIMODBUS10")): str,
+        vol.Required("transport", default=defaults.get("transport", "serial")): vol.In(["serial", "tcp", "rtu_tcp"]),
+        vol.Required("slave", default=defaults.get("slave", 1)): NumberSelector(
+            NumberSelectorConfig(min=1, max=247, step=1, mode=NumberSelectorMode.BOX)
+        ),
+        vol.Required("interval", default=defaults.get("interval", 60)): vol.All(vol.Coerce(int), vol.Range(min=10, max=3600)),
+        vol.Required("write_enabled", default=defaults.get("write_enabled", False)): bool,
+    })
+
+
+def _connection_schema(transport, defaults):
+    if transport == "serial":
+        return vol.Schema({
+            vol.Required("serial_port", default=defaults.get("serial_port", "")): vol.All(str, vol.Length(min=1)),
+            vol.Required("baudrate", default=defaults.get("baudrate", 9600)): vol.In([4800, 9600, 19200, 38400]),
+        })
+    return vol.Schema({
+        vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): vol.All(str, vol.Length(min=1)),
+        vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, 502)): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+    })
+
+
+def _valid_slave(slave):
+    return (
+        not isinstance(slave, bool)
+        and isinstance(slave, (int, float))
+        and 1 <= slave <= 247
+        and int(slave) == slave
+    )
+
+
+def _gateway_unique_id(data):
+    address = data["serial_port"] if data["transport"] == "serial" else f'{data[CONF_HOST].lower()}:{data[CONF_PORT]}'
+    return f'{data["transport"]}:{address}:{data["slave"]}'
+
+
 class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Set up a MINIMODBUS10 gateway."""
+    """Set up or reconfigure a MINIMODBUS10 gateway."""
 
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            slave = user_input["slave"]
-            if (isinstance(slave, bool) or not isinstance(slave, (int, float))
-                    or not 1 <= slave <= 247 or int(slave) != slave):
+            if not _valid_slave(user_input["slave"]):
                 errors["slave"] = "invalid_slave"
             else:
-                self._settings = {**user_input, "slave": int(slave)}
+                self._settings = {**user_input, "slave": int(user_input["slave"])}
                 return await self.async_step_connection()
         return self.async_show_form(
-            step_id="user",
-            errors=errors,
-            data_schema=vol.Schema({
-                vol.Required(CONF_NAME, default="Aermec MINIMODBUS10"): str,
-                vol.Required("transport", default="serial"): vol.In(["serial", "tcp", "rtu_tcp"]),
-                vol.Required("slave", default=1): NumberSelector(
-                    NumberSelectorConfig(min=1, max=247, step=1, mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required("interval", default=60): vol.All(vol.Coerce(int), vol.Range(min=10, max=3600)),
-                vol.Required("write_enabled", default=False): bool,
-            }),
+            step_id="user", errors=errors, data_schema=_settings_schema(user_input or {}),
         )
 
     async def async_step_connection(self, user_input=None):
-        serial = self._settings["transport"] == "serial"
         if user_input is not None:
             data = {**self._settings, **user_input}
-            address = data["serial_port"] if serial else f'{data[CONF_HOST].lower()}:{data[CONF_PORT]}'
-            await self.async_set_unique_id(f'{data["transport"]}:{address}:{data["slave"]}')
+            await self.async_set_unique_id(_gateway_unique_id(data))
             self._abort_if_unique_id_configured()
             return self.async_create_entry(title=data[CONF_NAME], data=data)
-        if serial:
-            schema = {
-                vol.Required("serial_port"): vol.All(str, vol.Length(min=1)),
-                vol.Required("baudrate", default=9600): vol.In([4800, 9600, 19200, 38400]),
-            }
-        else:
-            schema = {
-                vol.Required(CONF_HOST): vol.All(str, vol.Length(min=1)),
-                vol.Required(CONF_PORT, default=502): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-            }
-        return self.async_show_form(step_id="connection", data_schema=vol.Schema(schema))
+        return self.async_show_form(
+            step_id="connection",
+            data_schema=_connection_schema(self._settings["transport"], {}),
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            if not _valid_slave(user_input["slave"]):
+                errors["slave"] = "invalid_slave"
+            else:
+                self._settings = {**user_input, "slave": int(user_input["slave"])}
+                return await self.async_step_reconfigure_connection()
+        return self.async_show_form(
+            step_id="reconfigure", errors=errors,
+            data_schema=_settings_schema(user_input if user_input is not None else entry.data),
+        )
+
+    async def async_step_reconfigure_connection(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            data = {**self._settings, **user_input}
+            unique_id = _gateway_unique_id(data)
+            if any(
+                other.entry_id != entry.entry_id and other.unique_id == unique_id
+                for other in self._async_current_entries()
+            ):
+                return self.async_abort(reason="already_configured")
+            return self.async_update_reload_and_abort(
+                entry, data=data, unique_id=unique_id, title=data[CONF_NAME]
+            )
+        defaults = entry.data if entry.data["transport"] == self._settings["transport"] else {}
+        return self.async_show_form(
+            step_id="reconfigure_connection",
+            data_schema=_connection_schema(self._settings["transport"], defaults),
+        )

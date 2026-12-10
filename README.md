@@ -76,6 +76,21 @@ Il gateway MiniModbus10 è nativamente RTU RS485: la scelta TCP o RTU su TCP dip
 
 La scansione iniziale crea le entità corrispondenti alle coil di presenza rilevate; gli errori iniziali del gateway possono richiedere un successivo tentativo. La scansione non aggiorna automaticamente l'elenco delle unità durante il funzionamento.
 
+Per modificare una configurazione esistente, aprire Impostazioni → Dispositivi
+e servizi → Aermec MINIMODBUS10 e selezionare «Riconfigura» dal menu della
+voce. Il flusso mantiene la stessa voce e consente di modificare indirizzo
+Modbus, trasporto, parametri di connessione, intervallo e abilitazione delle
+scritture. La disponibilità del menu durante un errore di avvio dipende dalla
+versione di Home Assistant e non è ancora stata verificata.
+
+Il messaggio «No response received after 0 retries» significa che una singola
+richiesta Modbus non ha ricevuto risposta e non è stata ritentata dal client.
+Home Assistant può invece riprovare successivamente l'avvio dell'integrazione.
+Il messaggio è compatibile con un gateway scollegato, ma non lo dimostra:
+se persiste a gateway collegato verificare indirizzo, trasporto e cablaggio.
+I retry del client sono disabilitati anche per evitare la ripetizione automatica
+di scritture dall'esito incerto.
+
 La scansione ha un timeout complessivo di 30 secondi e ogni aggiornamento di
 120 secondi. Dopo un errore di trasporto o una richiesta annullata, il client
 viene ricreato al tentativo successivo; le scritture fallite non vengono

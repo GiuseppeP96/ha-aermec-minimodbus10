@@ -12,6 +12,26 @@
           "write_enabled": "Enable Modbus commands"
         }
       },
+      "reconfigure": {
+        "title": "Reconfigure Aermec MINIMODBUS10",
+        "description": "Enable writes only after read-only commissioning.",
+        "data": {
+          "name": "Name",
+          "transport": "Transport (serial, tcp, rtu_tcp)",
+          "slave": "Gateway Modbus address",
+          "interval": "Polling interval (seconds)",
+          "write_enabled": "Enable Modbus commands"
+        }
+      },
+      "reconfigure_connection": {
+        "title": "Reconfigure gateway connection",
+        "data": {
+          "serial_port": "Serial port",
+          "baudrate": "Serial baud rate",
+          "host": "Host",
+          "port": "TCP port"
+        }
+      },
       "connection": {
         "title": "Gateway connection",
         "data": {

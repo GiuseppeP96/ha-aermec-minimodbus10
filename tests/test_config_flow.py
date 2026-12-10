@@ -18,6 +18,18 @@ class ConfigFlow:
     def async_show_form(self, **kwargs):
         return kwargs
 
+    def _get_reconfigure_entry(self):
+        return self.entry
+
+    def _async_current_entries(self):
+        return self.entries
+
+    def async_abort(self, **kwargs):
+        return {"type": "abort", **kwargs}
+
+    def async_update_reload_and_abort(self, entry, **kwargs):
+        return {"type": "updated", "entry": entry, **kwargs}
+
 
 class NumberSelector:
     def __init__(self, config):
@@ -79,6 +91,67 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
                 result = await flow.async_step_user({"slave": value, "transport": "serial"})
                 self.assertEqual(result["step_id"], "user")
                 self.assertEqual(result["errors"], {"slave": "invalid_slave"})
+
+
+class ReconfigureTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.data = {
+            "name": "Gateway", "transport": "tcp", "slave": 1,
+            "interval": 60, "write_enabled": False, "host": "old.local", "port": 502,
+        }
+        self.entry = types.SimpleNamespace(
+            entry_id="existing", unique_id="tcp:old.local:502:1", data=self.data
+        )
+        self.flow = flow_module.MiniModbusConfigFlow()
+        self.flow.entry = self.entry
+        self.flow.entries = [self.entry]
+
+    async def test_reconfigure_existing_connection(self):
+        form = await self.flow.async_step_reconfigure()
+        self.assertEqual(form["step_id"], "reconfigure")
+        settings = {key: self.data[key] for key in (
+            "name", "transport", "slave", "interval", "write_enabled"
+        )}
+        settings.update(slave=2.0, interval=120)
+        form = await self.flow.async_step_reconfigure(settings)
+        self.assertEqual(form["step_id"], "reconfigure_connection")
+        result = await self.flow.async_step_reconfigure_connection(
+            {"host": "New.Local", "port": 502}
+        )
+        self.assertIs(result["entry"], self.entry)
+        self.assertEqual(result["unique_id"], "tcp:new.local:502:2")
+        self.assertEqual(result["data"]["slave"], 2)
+        self.assertIs(type(result["data"]["slave"]), int)
+        self.assertEqual(result["data"]["interval"], 120)
+        self.assertFalse(result["data"]["write_enabled"])
+
+    async def test_switch_transport_and_prevent_duplicate(self):
+        self.flow.entries.append(types.SimpleNamespace(
+            entry_id="other", unique_id="serial:/dev/ttyUSB0:1"
+        ))
+        settings = {
+            "name": "Gateway", "transport": "serial", "slave": 1,
+            "interval": 60, "write_enabled": False,
+        }
+        await self.flow.async_step_reconfigure(settings)
+        result = await self.flow.async_step_reconfigure_connection(
+            {"serial_port": "/dev/ttyUSB0", "baudrate": 9600}
+        )
+        self.assertEqual(result, {"type": "abort", "reason": "already_configured"})
+        result = await self.flow.async_step_reconfigure_connection(
+            {"serial_port": "/dev/ttyUSB1", "baudrate": 19200}
+        )
+        self.assertEqual(result["unique_id"], "serial:/dev/ttyUSB1:1")
+        self.assertNotIn("host", result["data"])
+
+    async def test_invalid_slave_does_not_update_entry(self):
+        settings = {
+            "name": "Gateway", "transport": "tcp", "slave": 1.5,
+            "interval": 60, "write_enabled": False,
+        }
+        result = await self.flow.async_step_reconfigure(settings)
+        self.assertEqual(result["errors"], {"slave": "invalid_slave"})
+        self.assertEqual(self.entry.data, self.data)
 
 
 if __name__ == "__main__":
