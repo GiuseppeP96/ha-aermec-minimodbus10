@@ -24,6 +24,9 @@
     },
     "abort": {
       "already_configured": "Il gateway è già configurato."
+    },
+    "error": {
+      "invalid_slave": "Inserisci un indirizzo Modbus intero tra 1 e 247."
     }
   }
 }
