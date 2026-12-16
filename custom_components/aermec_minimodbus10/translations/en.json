@@ -168,5 +168,27 @@
         "name": "Local power-on lock (experimental)"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling parameters",
+        "description": "Tune how many failed cycles suspend polling and how often unit presence is re-read.",
+        "data": {
+          "failure_limit": "Consecutive failed cycles before suspension",
+          "rescan_every": "Re-read unit presence every N cycles"
+        },
+        "data_description": {
+          "failure_limit": "After this many fully failed cycles polling is suspended and automatic recovery starts.",
+          "rescan_every": "Low values detect new units sooner but add bus traffic."
+        }
+      }
+    }
+  },
+  "issues": {
+    "polling_suspended": {
+      "title": "Polling suspended: {name}",
+      "description": "The gateway \"{name}\" does not answer, so polling is suspended. The integration retries automatically after 5, 15, 30 minutes and then hourly. Check power, wiring and the converter, or press the \"Restart scan\" button."
+    }
   }
 }

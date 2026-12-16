@@ -1,4 +1,4 @@
-"""Coordinator: polling, failure breaker and automatic recovery probe."""
+"""Coordinator: polling, failure breaker, automatic recovery probe, repair issue."""
 from __future__ import annotations
 
 import asyncio
@@ -11,9 +11,18 @@ from pymodbus.exceptions import ModbusException
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .const import (
+    DEFAULT_FAILURE_LIMIT,
+    DEFAULT_RESCAN_EVERY,
+    DOMAIN,
+    ISSUE_POLLING_SUSPENDED,
+    OPT_FAILURE_LIMIT,
+    OPT_RESCAN_EVERY,
+)
 from .gateway import Gateway, GatewayError
 from .protocol import FailureBreaker, probe_delay, should_rescan
 
@@ -43,11 +52,30 @@ class MiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.gateway = gateway
         self.indoors = indoors
         self.outdoors = outdoors
-        self.breaker = FailureBreaker()
+        self.rescan_every: int = int(entry.options.get(OPT_RESCAN_EVERY, DEFAULT_RESCAN_EVERY))
+        self.breaker = FailureBreaker(
+            int(entry.options.get(OPT_FAILURE_LIMIT, DEFAULT_FAILURE_LIMIT))
+        )
         self._cycle = 0
         self._force_rescan = False
         self._probe_attempt = 0
         self._cancel_probe: Callable[[], None] | None = None
+
+    @property
+    def _issue_id(self) -> str:
+        return f"{ISSUE_POLLING_SUSPENDED}_{self.entry.entry_id}"
+
+    def _raise_issue(self) -> None:
+        ir.async_create_issue(
+            self.hass, DOMAIN, self._issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_POLLING_SUSPENDED,
+            translation_placeholders={"name": self.entry.title},
+        )
+
+    def _clear_issue(self) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
 
     def _schedule_probe(self) -> None:
         self._cancel_probe_timer()
@@ -82,7 +110,7 @@ class MiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed("Polling suspended after too many failures: use 'Restart scan'")
         try:
             async with asyncio.timeout(120):
-                if self._force_rescan or should_rescan(self._cycle):
+                if self._force_rescan or should_rescan(self._cycle, self.rescan_every):
                     self._force_rescan = False
                     indoors, outdoors = await self.gateway.scan()
                     if set(indoors) - set(self.indoors) or set(outdoors) - set(self.outdoors):
@@ -94,6 +122,7 @@ class MiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data = await self.gateway.update(self.indoors, self.outdoors)
                 self.breaker.record_success()
                 self._probe_attempt = 0
+                self._clear_issue()
                 return data
         except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:
             if self.breaker.record_failure():
@@ -104,6 +133,7 @@ class MiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "Press 'Restart scan' to resume. Last error: %s",
                     self.breaker.limit, err,
                 )
+                self._raise_issue()
                 self._schedule_probe()
                 # The coordinator only notifies on the first failure: push the
                 # "polling suspended" state to the entities explicitly.

@@ -170,3 +170,34 @@ async def test_diagnostics_redacts_connection_details(hass, entry):
     assert result["polling"]["suspended"] is False
     assert result["polling"]["failure_limit"] == 5
     assert "units" in result and "data" in result
+
+
+async def test_repair_issue_raised_and_cleared(hass, entry, client):
+    from homeassistant.helpers import issue_registry as ir
+
+    coordinator = entry.runtime_data
+    issue_id = f"polling_suspended_{entry.entry_id}"
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+
+    client.fail = True
+    for _ in range(5):
+        await coordinator.async_refresh()
+    assert registry.async_get_issue(DOMAIN, issue_id) is not None
+
+    client.fail = False
+    await coordinator.async_restart_scan()
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_options_change_failure_limit(hass, entry, client):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "init"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"failure_limit": 2, "rescan_every": 3}
+    )
+    assert result["type"].name == "CREATE_ENTRY"
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.breaker.limit == 2
+    assert coordinator.rescan_every == 3

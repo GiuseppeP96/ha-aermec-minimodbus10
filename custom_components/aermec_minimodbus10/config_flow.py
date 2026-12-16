@@ -6,11 +6,18 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
+from homeassistant.core import callback
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 
-from .const import DOMAIN
+from .const import (
+    DEFAULT_FAILURE_LIMIT,
+    DEFAULT_RESCAN_EVERY,
+    DOMAIN,
+    OPT_FAILURE_LIMIT,
+    OPT_RESCAN_EVERY,
+)
 
 
 def _settings_schema(defaults: Mapping[str, Any]) -> Any:
@@ -65,11 +72,39 @@ def _gateway_unique_id(data: Mapping[str, Any]) -> str:
     return f'{data["transport"]}:{address}:{data["slave"]}'
 
 
+class MiniOptionsFlow(OptionsFlowWithReload):
+    """Tune the failure threshold and the rescan frequency from the UI."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    OPT_FAILURE_LIMIT: int(user_input[OPT_FAILURE_LIMIT]),
+                    OPT_RESCAN_EVERY: int(user_input[OPT_RESCAN_EVERY]),
+                }
+            )
+        options = self.config_entry.options
+        schema: Any = vol.Schema({
+            vol.Required(
+                OPT_FAILURE_LIMIT, default=options.get(OPT_FAILURE_LIMIT, DEFAULT_FAILURE_LIMIT)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+            vol.Required(
+                OPT_RESCAN_EVERY, default=options.get(OPT_RESCAN_EVERY, DEFAULT_RESCAN_EVERY)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)
+
+
 class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Set up or reconfigure a MINIMODBUS10 gateway."""
 
     VERSION = 1
     _settings: dict[str, Any]
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> MiniOptionsFlow:
+        return MiniOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}

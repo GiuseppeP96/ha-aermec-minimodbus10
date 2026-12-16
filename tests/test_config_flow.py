@@ -50,6 +50,8 @@ vol.In = lambda values: values
 config_entries = types.ModuleType("homeassistant.config_entries")
 config_entries.ConfigFlow = ConfigFlow
 config_entries.ConfigFlowResult = dict
+config_entries.ConfigEntry = object
+config_entries.OptionsFlowWithReload = type('OptionsFlowWithReload', (), {})
 const = types.ModuleType("homeassistant.const")
 const.CONF_HOST, const.CONF_NAME, const.CONF_PORT = "host", "name", "port"
 selector = types.ModuleType("homeassistant.helpers.selector")
@@ -63,6 +65,7 @@ stubs = {
     "homeassistant.config_entries": config_entries,
     "homeassistant.const": const,
     "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
+    "homeassistant.core": types.SimpleNamespace(callback=lambda f: f),
     "homeassistant.helpers.selector": selector,
 }
 with patch.dict(sys.modules, stubs):

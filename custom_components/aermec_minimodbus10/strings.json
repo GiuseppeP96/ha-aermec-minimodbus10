@@ -168,5 +168,27 @@
         "name": "Blocco accensione locale (sperimentale)"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Parametri di polling",
+        "description": "Regola la soglia di cicli falliti prima della sospensione e ogni quanti cicli rileggere la presenza delle unità.",
+        "data": {
+          "failure_limit": "Cicli falliti consecutivi prima della sospensione",
+          "rescan_every": "Rilettura presenza unità ogni N cicli"
+        },
+        "data_description": {
+          "failure_limit": "Dopo questo numero di cicli interamente falliti il polling si sospende e parte il recupero automatico.",
+          "rescan_every": "Valori bassi rilevano prima le unità nuove ma aumentano il traffico sul bus."
+        }
+      }
+    }
+  },
+  "issues": {
+    "polling_suspended": {
+      "title": "Letture sospese: {name}",
+      "description": "Il gateway «{name}» non risponde: le letture sono sospese. L'integrazione riprova automaticamente dopo 5, 15, 30 minuti e poi ogni ora. Controlla alimentazione, cablaggio e convertitore, oppure usa il pulsante «Riavvia scansione»."
+    }
   }
 }
