@@ -7,6 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.aermec_minimodbus10.const import DOMAIN
+from custom_components.aermec_minimodbus10.protocol import INDOOR_PRESENCE_COIL
 
 
 class Response:
@@ -23,6 +24,7 @@ class FakeClient:
     def __init__(self):
         self.connected = True
         self.fail = False
+        self.second_indoor = False
 
     async def connect(self):
         self.connected = True
@@ -34,6 +36,8 @@ class FakeClient:
     async def read_coils(self, address, *, count, device_id):
         if self.fail:
             raise OSError("bus down")
+        if address == INDOOR_PRESENCE_COIL and self.second_indoor and count > 1:
+            return Response(bits=[True, True] + [False] * (count - 2))
         if address in (88, 120):
             return Response(bits=[True] + [False] * (count - 1))
         return Response(bits=[False] * count)
@@ -201,3 +205,36 @@ async def test_options_change_failure_limit(hass, entry, client):
     coordinator = entry.runtime_data
     assert coordinator.breaker.limit == 2
     assert coordinator.rescan_every == 3
+
+
+async def test_new_unit_gets_entities_without_reload(hass, entry, client):
+    coordinator = entry.runtime_data
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("climate", DOMAIN, f"{entry.entry_id}_indoor_2_climate") is None
+
+    client.second_indoor = True
+    await coordinator.async_restart_scan()
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data is coordinator  # same object: the entry was not reloaded
+    assert coordinator.indoors == [1, 2]
+    assert hass.states.get(_entity_id(hass, entry, "climate", "indoor_2_climate")) is not None
+
+
+async def test_only_stale_devices_can_be_removed(hass, entry):
+    from homeassistant.helpers import device_registry as dr
+    from custom_components.aermec_minimodbus10 import async_remove_config_entry_device
+
+    from custom_components.aermec_minimodbus10.entity import find_device
+
+    registry = dr.async_get(hass)
+    live = find_device(registry, (DOMAIN, f"{entry.entry_id}_indoor_1"), entry.entry_id)
+    assert live is not None
+    assert await async_remove_config_entry_device(hass, entry, live) is False
+
+    stale = registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{entry.entry_id}_indoor_9")},
+    )
+    assert await async_remove_config_entry_device(hass, entry, stale) is True

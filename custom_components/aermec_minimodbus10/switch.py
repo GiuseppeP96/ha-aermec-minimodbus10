@@ -6,13 +6,14 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import indoor_device
+from .entity import add_dynamic, indoor_device
 from .gateway import GatewayError
 
 PARALLEL_UPDATES = 1
@@ -24,7 +25,11 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     if not coordinator.gateway.write_enabled:
         return
-    async_add_entities([OnShieldSwitch(coordinator, unit) for unit in coordinator.indoors])
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        return [OnShieldSwitch(coordinator, unit)] if kind == "indoor" else []
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class OnShieldSwitch(CoordinatorEntity[MiniCoordinator], SwitchEntity):

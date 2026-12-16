@@ -6,13 +6,14 @@ from typing import Any
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import indoor_device
+from .entity import add_dynamic, indoor_device
 from .gateway import GatewayError
 from .protocol import FAN_WRITE, MODE_WRITE
 
@@ -23,7 +24,11 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(MiniClimate(coordinator, unit) for unit in coordinator.indoors)
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        return [MiniClimate(coordinator, unit)] if kind == "indoor" else []
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class MiniClimate(CoordinatorEntity[MiniCoordinator], ClimateEntity):

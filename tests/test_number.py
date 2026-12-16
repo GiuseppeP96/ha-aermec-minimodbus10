@@ -51,6 +51,17 @@ pymodbus_exceptions.ModbusException = ModbusException
 entity_module = types.ModuleType("_aermec_number_test.entity")
 entity_module.gateway_device = lambda coordinator: {"scope": "gateway"}
 entity_module.outdoor_device = lambda coordinator, system: {"system": system}
+def _add_dynamic(entry, async_add_entities, factory):
+    coordinator = entry.runtime_data
+    new = []
+    for kind, units in (("indoor", getattr(coordinator, "indoors", [])), ("outdoor", getattr(coordinator, "outdoors", []))):
+        for unit in units:
+            new.extend(factory(kind, unit))
+    if new:
+        async_add_entities(new)
+
+
+entity_module.add_dynamic = _add_dynamic
 stubs = {
     "_aermec_number_test": package,
     "_aermec_number_test.entity": entity_module,
@@ -61,6 +72,7 @@ stubs = {
     "homeassistant.const": const_module,
     "homeassistant.exceptions": exceptions_module,
     "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
+    "homeassistant.helpers.entity": types.SimpleNamespace(Entity=object),
     "homeassistant.config_entries": types.SimpleNamespace(ConfigEntry=object),
     "homeassistant.core": types.SimpleNamespace(HomeAssistant=object),
     "homeassistant.helpers.entity_platform": types.SimpleNamespace(AddEntitiesCallback=object),
@@ -104,8 +116,9 @@ class NumberTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(added, [])
         self.gateway.write_enabled = True
         await platform.async_setup_entry(None, entry, lambda *args, **kwargs: added.append(args))
-        self.assertEqual(len(added[0][0]), 5)
-        self.assertTrue(all(not item._attr_entity_registry_enabled_default for item in added[0][0]))
+        entities = [item for args in added for item in args[0]]
+        self.assertEqual(len(entities), 5)
+        self.assertTrue(all(not item._attr_entity_registry_enabled_default for item in entities))
 
     async def test_system_state_is_read_not_assumed(self):
         entity = platform.SystemLimit(self.coordinator, 2, "capacity")

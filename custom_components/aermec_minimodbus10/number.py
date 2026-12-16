@@ -6,13 +6,14 @@ from typing import Any
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import gateway_device, outdoor_device
+from .entity import add_dynamic, gateway_device, outdoor_device
 from .gateway import GatewayError
 
 PARALLEL_UPDATES = 1
@@ -24,13 +25,14 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     if not coordinator.gateway.write_enabled:
         return
-    entities: list[NumberEntity] = [
-        SystemLimit(coordinator, system, kind)
-        for system in coordinator.outdoors
-        for kind in ("capacity", "demand")
-    ]
-    entities.append(GatewayDemandLimit(coordinator))
-    async_add_entities(entities)
+    async_add_entities([GatewayDemandLimit(coordinator)])
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        if kind != "outdoor":
+            return []
+        return [SystemLimit(coordinator, unit, limit) for limit in ("capacity", "demand")]
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class SystemLimit(CoordinatorEntity[MiniCoordinator], NumberEntity):

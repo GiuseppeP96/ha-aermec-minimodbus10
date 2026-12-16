@@ -6,11 +6,12 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import gateway_device, indoor_device, outdoor_device
+from .entity import add_dynamic, gateway_device, indoor_device, outdoor_device
 
 PARALLEL_UPDATES = 0
 
@@ -38,15 +39,12 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities([PollingSuspended(coordinator)])
-    async_add_entities([
-        MiniBinarySensor(coordinator, kind, unit, key, description)
-        for kind, units, definitions in (
-            ("indoor", coordinator.indoors, INDOOR),
-            ("outdoor", coordinator.outdoors, OUTDOOR),
-        )
-        for unit in units
-        for key, description in definitions.items()
-    ])
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        definitions = INDOOR if kind == "indoor" else OUTDOOR
+        return [MiniBinarySensor(coordinator, kind, unit, key, d) for key, d in definitions.items()]
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class PollingSuspended(CoordinatorEntity[MiniCoordinator], BinarySensorEntity):

@@ -6,13 +6,14 @@ from typing import Any
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import gateway_device, outdoor_device
+from .entity import add_dynamic, gateway_device, outdoor_device
 from .gateway import GatewayError
 
 PARALLEL_UPDATES = 1
@@ -26,10 +27,12 @@ async def async_setup_entry(
     async_add_entities([RestartScan(coordinator)])
     if not coordinator.gateway.write_enabled:
         return
-    async_add_entities(
-        [StopIndoorUnits(coordinator, None)]
-        + [StopIndoorUnits(coordinator, system) for system in coordinator.outdoors]
-    )
+    async_add_entities([StopIndoorUnits(coordinator, None)])
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        return [StopIndoorUnits(coordinator, unit)] if kind == "outdoor" else []
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class RestartScan(CoordinatorEntity[MiniCoordinator], ButtonEntity):

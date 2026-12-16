@@ -52,6 +52,17 @@ pymodbus_exceptions = types.ModuleType("pymodbus.exceptions")
 pymodbus_exceptions.ModbusException = ModbusException
 entity_module = types.ModuleType("_aermec_switch_test.entity")
 entity_module.indoor_device = lambda coordinator, unit: {"unit": unit}
+def _add_dynamic(entry, async_add_entities, factory):
+    coordinator = entry.runtime_data
+    new = []
+    for kind, units in (("indoor", getattr(coordinator, "indoors", [])), ("outdoor", getattr(coordinator, "outdoors", []))):
+        for unit in units:
+            new.extend(factory(kind, unit))
+    if new:
+        async_add_entities(new)
+
+
+entity_module.add_dynamic = _add_dynamic
 stubs = {
     "_aermec_switch_test": package,
     "_aermec_switch_test.entity": entity_module,
@@ -62,6 +73,7 @@ stubs = {
     "homeassistant.const": const_module,
     "homeassistant.exceptions": exceptions_module,
     "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
+    "homeassistant.helpers.entity": types.SimpleNamespace(Entity=object),
     "homeassistant.config_entries": types.SimpleNamespace(ConfigEntry=object),
     "homeassistant.core": types.SimpleNamespace(HomeAssistant=object),
     "homeassistant.helpers.entity_platform": types.SimpleNamespace(AddEntitiesCallback=object),

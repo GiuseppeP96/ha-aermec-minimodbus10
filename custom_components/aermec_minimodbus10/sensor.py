@@ -6,11 +6,12 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import MiniConfigEntry, MiniCoordinator
-from .entity import indoor_device, outdoor_device
+from .entity import add_dynamic, indoor_device, outdoor_device
 
 # key in the coordinator data -> (translation_key, device_class, unit)
 INDOOR: dict[str, tuple[str, SensorDeviceClass | None, str | None]] = {
@@ -32,15 +33,12 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([
-        MiniSensor(coordinator, kind, unit, key, description)
-        for kind, units, definitions in (
-            ("indoor", coordinator.indoors, INDOOR),
-            ("outdoor", coordinator.outdoors, OUTDOOR),
-        )
-        for unit in units
-        for key, description in definitions.items()
-    ])
+
+    def factory(kind: str, unit: int) -> list[Entity]:
+        definitions = INDOOR if kind == "indoor" else OUTDOOR
+        return [MiniSensor(coordinator, kind, unit, key, d) for key, d in definitions.items()]
+
+    add_dynamic(entry, async_add_entities, factory)
 
 
 class MiniSensor(CoordinatorEntity[MiniCoordinator], SensorEntity):

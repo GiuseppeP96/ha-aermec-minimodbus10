@@ -114,10 +114,12 @@ class MiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._force_rescan = False
                     indoors, outdoors = await self.gateway.scan()
                     if set(indoors) - set(self.indoors) or set(outdoors) - set(self.outdoors):
-                        # Entities are created once at setup: reload to add the new units.
+                        # New units are polled from now on; the platforms add their
+                        # entities through add_dynamic() when listeners are notified.
                         # Units that disappeared are kept and simply become unavailable.
-                        _LOGGER.info("New units detected, reloading the integration")
-                        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+                        _LOGGER.info("New units detected: indoor=%s outdoor=%s", indoors, outdoors)
+                        self.indoors = sorted(set(self.indoors) | set(indoors))
+                        self.outdoors = sorted(set(self.outdoors) | set(outdoors))
                 self._cycle += 1
                 data = await self.gateway.update(self.indoors, self.outdoors)
                 self.breaker.record_success()

@@ -8,8 +8,10 @@ from pymodbus.exceptions import ModbusException
 from homeassistant.config_entries import ConfigEntryNotReady
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntry
 
 from .client import make_client
+from .const import DOMAIN
 from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import register_parent_devices
 from .gateway import Gateway, GatewayError
@@ -47,6 +49,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: MiniConfigEntry) -> bool
         raise
     entry.async_on_unload(gateway.close)
     return True
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: MiniConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow deleting a device only if its unit is no longer detected on the bus."""
+    coordinator = entry.runtime_data
+    prefix = entry.entry_id
+    live = {f"{prefix}_gateway"}
+    live |= {f"{prefix}_indoor_{unit}" for unit in coordinator.indoors}
+    live |= {f"{prefix}_outdoor_{system}" for system in coordinator.outdoors}
+    return not any(
+        domain == DOMAIN and identifier in live
+        for domain, identifier in device_entry.identifiers
+    )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MiniConfigEntry) -> bool:
