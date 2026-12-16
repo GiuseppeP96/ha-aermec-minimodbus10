@@ -49,7 +49,7 @@ class FakeClient:
 @pytest.fixture
 def client():
     fake = FakeClient()
-    with patch("custom_components.aermec_minimodbus10.AsyncModbusTcpClient", return_value=fake):
+    with patch("custom_components.aermec_minimodbus10.client.AsyncModbusTcpClient", return_value=fake):
         yield fake
 
 

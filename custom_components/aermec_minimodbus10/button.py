@@ -8,6 +8,8 @@ from pymodbus.exceptions import ModbusException
 from .entity import gateway_device, outdoor_device
 from .gateway import GatewayError
 
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data

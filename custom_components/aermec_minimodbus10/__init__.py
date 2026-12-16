@@ -5,9 +5,7 @@ import asyncio
 from datetime import timedelta
 import logging
 
-from pymodbus.client import AsyncModbusSerialClient, AsyncModbusTcpClient
 from pymodbus.exceptions import ModbusException
-from pymodbus.framer import FramerType
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryNotReady
 from homeassistant.const import Platform
@@ -15,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .client import make_client
 from .entity import register_parent_devices
 from .gateway import Gateway, GatewayError
 from .protocol import FailureBreaker, probe_delay, should_rescan
@@ -114,19 +113,7 @@ class MiniCoordinator(DataUpdateCoordinator):
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = entry.data
-
-    def client_factory():
-        if data["transport"] == "serial":
-            return AsyncModbusSerialClient(
-                port=data["serial_port"], baudrate=data["baudrate"],
-                bytesize=8, parity="N", stopbits=1, timeout=3, retries=0,
-            )
-        kwargs = {"host": data["host"], "port": data["port"], "timeout": 3, "retries": 0}
-        if data["transport"] == "rtu_tcp":
-            kwargs["framer"] = FramerType.RTU
-        return AsyncModbusTcpClient(**kwargs)
-
-    gateway = Gateway(client_factory, data["slave"], data["write_enabled"])
+    gateway = Gateway(lambda: make_client(data), data["slave"], data["write_enabled"])
     try:
         async with asyncio.timeout(30):
             indoors, outdoors = await gateway.scan()

@@ -41,6 +41,20 @@ def _valid_slave(slave):
     )
 
 
+async def async_test_connection(data):
+    """Return None if the gateway answers a minimal read, otherwise an error key."""
+    from .client import make_client
+    from .gateway import Gateway
+
+    gateway = Gateway(lambda: make_client(data), data["slave"])
+    try:
+        return None if await gateway.probe() else "cannot_connect"
+    except Exception:  # noqa: BLE001 - any failure must surface as a form error
+        return "cannot_connect"
+    finally:
+        gateway.close()
+
+
 def _gateway_unique_id(data):
     address = data["serial_port"] if data["transport"] == "serial" else f'{data[CONF_HOST].lower()}:{data[CONF_PORT]}'
     return f'{data["transport"]}:{address}:{data["slave"]}'
@@ -68,6 +82,11 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data = {**self._settings, **user_input}
             await self.async_set_unique_id(_gateway_unique_id(data))
             self._abort_if_unique_id_configured()
+            if error := await async_test_connection(data):
+                return self.async_show_form(
+                    step_id="connection", errors={"base": error},
+                    data_schema=_connection_schema(self._settings["transport"], user_input),
+                )
             return self.async_create_entry(title=data[CONF_NAME], data=data)
         return self.async_show_form(
             step_id="connection",
@@ -98,6 +117,11 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 for other in self._async_current_entries()
             ):
                 return self.async_abort(reason="already_configured")
+            if error := await async_test_connection(data):
+                return self.async_show_form(
+                    step_id="reconfigure_connection", errors={"base": error},
+                    data_schema=_connection_schema(self._settings["transport"], user_input),
+                )
             return self.async_update_reload_and_abort(
                 entry, data=data, unique_id=unique_id, title=data[CONF_NAME]
             )

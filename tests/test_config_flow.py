@@ -105,6 +105,22 @@ class ReconfigureTests(unittest.IsolatedAsyncioTestCase):
         self.flow = flow_module.MiniModbusConfigFlow()
         self.flow.entry = self.entry
         self.flow.entries = [self.entry]
+        patcher = patch.object(flow_module, "async_test_connection", return_value=None)
+        self.test_connection = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def test_unreachable_gateway_keeps_form_and_entry(self):
+        self.test_connection.return_value = "cannot_connect"
+        await self.flow.async_step_reconfigure({
+            "name": "Gateway", "transport": "tcp", "slave": 1,
+            "interval": 60, "write_enabled": False,
+        })
+        result = await self.flow.async_step_reconfigure_connection(
+            {"host": "down.local", "port": 502}
+        )
+        self.assertEqual(result["step_id"], "reconfigure_connection")
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.assertEqual(self.entry.data, self.data)
 
     async def test_reconfigure_existing_connection(self):
         form = await self.flow.async_step_reconfigure()

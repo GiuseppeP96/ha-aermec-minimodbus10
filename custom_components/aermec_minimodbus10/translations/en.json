@@ -46,7 +46,8 @@
       "already_configured": "This gateway is already configured."
     },
     "error": {
-      "invalid_slave": "Enter a whole Modbus address between 1 and 247."
+      "invalid_slave": "Enter a whole Modbus address between 1 and 247.",
+      "cannot_connect": "Cannot communicate with the gateway: check address, port and wiring."
     }
   }
 }

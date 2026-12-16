@@ -11,6 +11,8 @@ from .entity import indoor_device
 from .gateway import GatewayError
 from .protocol import FAN_WRITE, MODE_WRITE
 
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
