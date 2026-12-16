@@ -1,0 +1,161 @@
+"""Coordinator behaviour against a real Home Assistant core and a fake Modbus client."""
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.aermec_minimodbus10.const import DOMAIN
+
+
+class Response:
+    def __init__(self, *, bits=(), registers=()):
+        self.bits, self.registers = list(bits), list(registers)
+
+    def isError(self):
+        return False
+
+
+class FakeClient:
+    """One indoor unit and one outdoor system; can be switched off."""
+
+    def __init__(self):
+        self.connected = True
+        self.fail = False
+
+    async def connect(self):
+        self.connected = True
+        return True
+
+    def close(self):
+        self.connected = False
+
+    async def read_coils(self, address, *, count, device_id):
+        if self.fail:
+            raise OSError("bus down")
+        if address in (88, 120):
+            return Response(bits=[True] + [False] * (count - 1))
+        return Response(bits=[False] * count)
+
+    async def read_holding_registers(self, address, *, count, device_id):
+        if self.fail:
+            raise OSError("bus down")
+        if count == 17:
+            return Response(registers=[0xAA, 1, 225, 3] + [0] * 9 + [122, 213, 0, 1])
+        return Response(registers=[2, 0, 0, 3, 75, 1][:count])
+
+
+@pytest.fixture
+def client():
+    fake = FakeClient()
+    with patch("custom_components.aermec_minimodbus10.AsyncModbusTcpClient", return_value=fake):
+        yield fake
+
+
+@pytest.fixture
+async def entry(hass, client):
+    config = MockConfigEntry(
+        domain=DOMAIN,
+        title="Test gateway",
+        unique_id="tcp:192.0.2.1:502:1",
+        data={
+            "name": "Test gateway", "transport": "tcp", "host": "192.0.2.1",
+            "port": 502, "slave": 1, "interval": 60, "write_enabled": False,
+        },
+    )
+    config.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config.entry_id)
+    await hass.async_block_till_done()
+    return config
+
+
+def _entity_id(hass, entry, platform, suffix):
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{suffix}")
+    assert entity_id is not None, f"{platform} {suffix} not registered"
+    return entity_id
+
+
+async def test_setup_loads_and_creates_entities(hass, entry):
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(_entity_id(hass, entry, "climate", "indoor_1_climate")) is not None
+    suspended = hass.states.get(_entity_id(hass, entry, "binary_sensor", "gateway_polling_suspended"))
+    assert suspended.state == "off"
+    assert hass.states.get(_entity_id(hass, entry, "button", "gateway_restart_scan")) is not None
+
+
+async def test_polling_suspends_after_five_failed_cycles(hass, entry, client):
+    coordinator = entry.runtime_data
+    client.fail = True
+    for _ in range(5):
+        await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.breaker.tripped
+    assert coordinator.update_interval is None
+    suspended = hass.states.get(_entity_id(hass, entry, "binary_sensor", "gateway_polling_suspended"))
+    assert suspended.state == "on"
+    assert suspended.attributes["consecutive_failures"] == 5
+    # The restart button must stay usable while polling is suspended.
+    button = hass.states.get(_entity_id(hass, entry, "button", "gateway_restart_scan"))
+    assert button.state != "unavailable"
+
+
+async def test_restart_button_resumes_polling(hass, entry, client):
+    coordinator = entry.runtime_data
+    client.fail = True
+    for _ in range(5):
+        await coordinator.async_refresh()
+    assert coordinator.breaker.tripped
+
+    client.fail = False
+    await hass.services.async_call(
+        "button", "press",
+        {"entity_id": _entity_id(hass, entry, "button", "gateway_restart_scan")},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    assert not coordinator.breaker.tripped
+    assert coordinator.update_interval is not None
+    assert coordinator.last_update_success
+    suspended = hass.states.get(_entity_id(hass, entry, "binary_sensor", "gateway_polling_suspended"))
+    assert suspended.state == "off"
+
+
+async def test_probe_keeps_waiting_then_resumes(hass, entry, client):
+    coordinator = entry.runtime_data
+    client.fail = True
+    for _ in range(5):
+        await coordinator.async_refresh()
+    assert coordinator.breaker.tripped
+
+    # Bus still down: the probe fails, the attempt counter grows, polling stays suspended.
+    await coordinator._async_probe(None)
+    assert coordinator.breaker.tripped
+    assert coordinator._probe_attempt == 1
+    assert coordinator._cancel_probe is not None  # next probe already scheduled
+
+    # Bus back: the probe resumes polling and clears the attempt counter.
+    client.fail = False
+    await coordinator._async_probe(None)
+    await hass.async_block_till_done()
+    assert not coordinator.breaker.tripped
+    assert coordinator._probe_attempt == 0
+    assert coordinator.update_interval is not None
+    assert coordinator.last_update_success
+
+
+async def test_unload_cancels_pending_probe(hass, entry, client):
+    coordinator = entry.runtime_data
+    client.fail = True
+    for _ in range(5):
+        await coordinator.async_refresh()
+    assert coordinator._cancel_probe is not None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert coordinator._cancel_probe is None

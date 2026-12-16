@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .entity import register_parent_devices
 from .gateway import Gateway, GatewayError
 from .protocol import FailureBreaker, probe_delay, should_rescan
 
@@ -27,7 +28,7 @@ class MiniCoordinator(DataUpdateCoordinator):
 
     def __init__(self, hass, entry, gateway, indoors, outdoors):
         super().__init__(
-            hass, _LOGGER, name=entry.title,
+            hass, _LOGGER, name=entry.title, config_entry=entry,
             update_interval=timedelta(seconds=entry.data["interval"]),
         )
         self.entry = entry
@@ -53,7 +54,7 @@ class MiniCoordinator(DataUpdateCoordinator):
 
     async def _async_probe(self, _now):
         """Single minimal read while suspended; resume only if the gateway answers."""
-        self._cancel_probe = None
+        self._cancel_probe_timer()
         if not self.breaker.tripped:
             return
         if await self.gateway.probe():
@@ -96,6 +97,9 @@ class MiniCoordinator(DataUpdateCoordinator):
                     self.breaker.limit, err,
                 )
                 self._schedule_probe()
+                # The coordinator only notifies on the first failure: push the
+                # "polling suspended" state to the entities explicitly.
+                self.async_update_listeners()
             raise UpdateFailed(f"MINIMODBUS10 communication error: {err}") from err
 
     async def async_restart_scan(self):
@@ -139,6 +143,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.runtime_data = coordinator
     try:
+        # Parents first: child devices reference them through via_device_id.
+        register_parent_devices(hass, entry, coordinator)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:
         gateway.close()
