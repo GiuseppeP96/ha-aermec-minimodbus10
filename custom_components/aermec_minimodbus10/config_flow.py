@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
@@ -20,7 +20,7 @@ from .const import (
 )
 
 
-def _settings_schema(defaults: Mapping[str, Any]) -> Any:
+def _settings_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     return vol.Schema({
         vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "Aermec MINIMODBUS10")): str,
         vol.Required("transport", default=defaults.get("transport", "serial")): vol.In(["serial", "tcp", "rtu_tcp"]),
@@ -32,7 +32,7 @@ def _settings_schema(defaults: Mapping[str, Any]) -> Any:
     })
 
 
-def _connection_schema(transport: str, defaults: Mapping[str, Any]) -> Any:
+def _connection_schema(transport: str, defaults: Mapping[str, Any]) -> vol.Schema:
     if transport == "serial":
         return vol.Schema({
             vol.Required("serial_port", default=defaults.get("serial_port", "")): vol.All(str, vol.Length(min=1)),
@@ -84,7 +84,7 @@ class MiniOptionsFlow(OptionsFlowWithReload):
                 }
             )
         options = self.config_entry.options
-        schema: Any = vol.Schema({
+        schema = vol.Schema({
             vol.Required(
                 OPT_FAILURE_LIMIT, default=options.get(OPT_FAILURE_LIMIT, DEFAULT_FAILURE_LIMIT)
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),

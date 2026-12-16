@@ -39,7 +39,7 @@ class NumberSelector:
         return value
 
 
-vol = types.ModuleType("voluptuous")
+vol = types.ModuleType("probatio")
 vol.Required = lambda key, **kwargs: key
 vol.Schema = lambda schema: schema
 vol.All = lambda *args: args
@@ -60,7 +60,7 @@ selector.NumberSelectorConfig = lambda **kwargs: kwargs
 selector.NumberSelectorMode = types.SimpleNamespace(BOX="box")
 stubs = {
     "_aermec_flow_test": package,
-    "voluptuous": vol,
+    "probatio": vol,
     "homeassistant": types.ModuleType("homeassistant"),
     "homeassistant.config_entries": config_entries,
     "homeassistant.const": const,
