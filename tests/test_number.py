@@ -17,6 +17,9 @@ class NumberEntity:
 
 
 class CoordinatorEntity:
+    def __class_getitem__(cls, item):
+        return cls
+
     def __init__(self, coordinator):
         self.coordinator = coordinator
 
@@ -51,6 +54,7 @@ entity_module.outdoor_device = lambda coordinator, system: {"system": system}
 stubs = {
     "_aermec_number_test": package,
     "_aermec_number_test.entity": entity_module,
+    "_aermec_number_test.coordinator": types.SimpleNamespace(MiniConfigEntry=object, MiniCoordinator=object),
     "homeassistant": types.ModuleType("homeassistant"),
     "homeassistant.components": types.ModuleType("homeassistant.components"),
     "homeassistant.components.number": number_module,

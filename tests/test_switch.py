@@ -18,6 +18,9 @@ class SwitchEntity:
 
 
 class CoordinatorEntity:
+    def __class_getitem__(cls, item):
+        return cls
+
     def __init__(self, coordinator):
         self.coordinator = coordinator
 
@@ -52,6 +55,7 @@ entity_module.indoor_device = lambda coordinator, unit: {"unit": unit}
 stubs = {
     "_aermec_switch_test": package,
     "_aermec_switch_test.entity": entity_module,
+    "_aermec_switch_test.coordinator": types.SimpleNamespace(MiniConfigEntry=object, MiniCoordinator=object),
     "homeassistant": types.ModuleType("homeassistant"),
     "homeassistant.components": types.ModuleType("homeassistant.components"),
     "homeassistant.components.switch": switch_module,

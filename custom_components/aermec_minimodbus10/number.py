@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -12,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import gateway_device, outdoor_device
 from .gateway import GatewayError
 
@@ -19,7 +19,7 @@ PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     if not coordinator.gateway.write_enabled:
@@ -33,7 +33,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class SystemLimit(CoordinatorEntity, NumberEntity):
+class SystemLimit(CoordinatorEntity[MiniCoordinator], NumberEntity):
     """A system limit read from the gateway, not an actual power measurement."""
 
     _attr_has_entity_name = True
@@ -44,7 +44,7 @@ class SystemLimit(CoordinatorEntity, NumberEntity):
     _attr_native_max_value = 100
     _attr_mode = NumberMode.BOX
 
-    def __init__(self, coordinator: Any, system: int, kind: str) -> None:
+    def __init__(self, coordinator: MiniCoordinator, system: int, kind: str) -> None:
         super().__init__(coordinator)
         self.system = system
         self.kind = kind
@@ -77,7 +77,7 @@ class SystemLimit(CoordinatorEntity, NumberEntity):
         await self.coordinator.async_request_refresh()
 
 
-class GatewayDemandLimit(CoordinatorEntity, NumberEntity):
+class GatewayDemandLimit(CoordinatorEntity[MiniCoordinator], NumberEntity):
     """Write-only command: the displayed value is the last acknowledged command."""
 
     _attr_has_entity_name = True
@@ -92,7 +92,7 @@ class GatewayDemandLimit(CoordinatorEntity, NumberEntity):
     _attr_mode = NumberMode.BOX
     _attr_extra_state_attributes = {"value_is": "last_acknowledged_command_not_readback"}
 
-    def __init__(self, coordinator: Any) -> None:
+    def __init__(self, coordinator: MiniCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_demand_limit"
         self._attr_device_info = gateway_device(coordinator)

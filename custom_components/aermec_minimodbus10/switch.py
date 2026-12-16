@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -12,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import indoor_device
 from .gateway import GatewayError
 
@@ -19,7 +19,7 @@ PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     if not coordinator.gateway.write_enabled:
@@ -27,7 +27,7 @@ async def async_setup_entry(
     async_add_entities([OnShieldSwitch(coordinator, unit) for unit in coordinator.indoors])
 
 
-class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
+class OnShieldSwitch(CoordinatorEntity[MiniCoordinator], SwitchEntity):
     """ON means shielding is active, not that the indoor unit is running."""
 
     _attr_has_entity_name = True
@@ -35,7 +35,7 @@ class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
 
-    def __init__(self, coordinator: Any, unit: int) -> None:
+    def __init__(self, coordinator: MiniCoordinator, unit: int) -> None:
         super().__init__(coordinator)
         self.unit = unit
         self._pending_read = False

@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -12,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import indoor_device
 from .gateway import GatewayError
 from .protocol import FAN_WRITE, MODE_WRITE
@@ -20,13 +20,13 @@ PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(MiniClimate(coordinator, unit) for unit in coordinator.indoors)
 
 
-class MiniClimate(CoordinatorEntity, ClimateEntity):
+class MiniClimate(CoordinatorEntity[MiniCoordinator], ClimateEntity):
     """The state is always derived from the last successful gateway poll."""
 
     _attr_has_entity_name = True
@@ -36,7 +36,7 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
     _attr_max_temp = 30
     _attr_target_temperature_step = 0.1
 
-    def __init__(self, coordinator: Any, unit: int) -> None:
+    def __init__(self, coordinator: MiniCoordinator, unit: int) -> None:
         super().__init__(coordinator)
         self.unit = unit
         self._attr_unique_id = f"{coordinator.entry.entry_id}_indoor_{unit}_climate"

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import logging
+from typing import Any
 
 from .protocol import (
     INDOOR_PRESENCE_COIL, OUTDOOR_PRESENCE_COIL,
@@ -26,12 +28,12 @@ class Gateway:
     def __init__(self, client, slave: int, write_enabled: bool = False):
         if not 1 <= slave <= 247:
             raise ValueError("Modbus address must be 1..247")
-        self._client_factory = client if callable(client) else None
-        self.client = None if self._client_factory else client
+        self._client_factory: Callable[[], Any] | None = client if callable(client) else None
+        self.client: Any = None if self._client_factory else client
         self.slave = slave
         self.write_enabled = write_enabled
         self.lock = asyncio.Lock()
-        self._last_request_end = None
+        self._last_request_end: float | None = None
 
     async def _request(self, method: str, address: int, *, count=None, values=None):
         kwargs = {"device_id": self.slave}
@@ -46,6 +48,7 @@ class Gateway:
                 if delay > 0:
                     await asyncio.sleep(delay)
             if self.client is None:
+                assert self._client_factory is not None
                 self.client = self._client_factory()
             if not self.client.connected and not await self.client.connect():
                 raise GatewayError("Could not connect")

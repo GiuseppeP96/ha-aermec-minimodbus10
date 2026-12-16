@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -12,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import gateway_device, outdoor_device
 from .gateway import GatewayError
 
@@ -19,7 +19,7 @@ PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     # Restart scan only reads from the bus, so it exists even with writes disabled.
@@ -32,14 +32,14 @@ async def async_setup_entry(
     )
 
 
-class RestartScan(CoordinatorEntity, ButtonEntity):
+class RestartScan(CoordinatorEntity[MiniCoordinator], ButtonEntity):
     """Clear the failure state, re-read unit presence and resume polling."""
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "restart_scan"
 
-    def __init__(self, coordinator: Any) -> None:
+    def __init__(self, coordinator: MiniCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_restart_scan"
         self._attr_device_info = gateway_device(coordinator)
@@ -53,14 +53,14 @@ class RestartScan(CoordinatorEntity, ButtonEntity):
         await self.coordinator.async_restart_scan()
 
 
-class StopIndoorUnits(CoordinatorEntity, ButtonEntity):
+class StopIndoorUnits(CoordinatorEntity[MiniCoordinator], ButtonEntity):
     """Issue normal OFF commands, never emergency-stop commands."""
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
 
-    def __init__(self, coordinator: Any, system: int | None) -> None:
+    def __init__(self, coordinator: MiniCoordinator, system: int | None) -> None:
         super().__init__(coordinator)
         self.system = system
         suffix = f"outdoor_{system}" if system is not None else "gateway"

@@ -4,12 +4,12 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import indoor_device, outdoor_device
 
 # key in the coordinator data -> (translation_key, device_class, unit)
@@ -29,7 +29,7 @@ PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities([
@@ -43,12 +43,12 @@ async def async_setup_entry(
     ])
 
 
-class MiniSensor(CoordinatorEntity, SensorEntity):
+class MiniSensor(CoordinatorEntity[MiniCoordinator], SensorEntity):
     _attr_has_entity_name = True
 
     def __init__(
         self,
-        coordinator: Any,
+        coordinator: MiniCoordinator,
         kind: str,
         unit: int,
         key: str,

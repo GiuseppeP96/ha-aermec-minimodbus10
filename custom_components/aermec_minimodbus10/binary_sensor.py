@@ -4,12 +4,12 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .coordinator import MiniConfigEntry, MiniCoordinator
 from .entity import gateway_device, indoor_device, outdoor_device
 
 PARALLEL_UPDATES = 0
@@ -34,7 +34,7 @@ OUTDOOR: dict[str, tuple[str, bool]] = {
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: MiniConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities([PollingSuspended(coordinator)])
@@ -49,7 +49,7 @@ async def async_setup_entry(
     ])
 
 
-class PollingSuspended(CoordinatorEntity, BinarySensorEntity):
+class PollingSuspended(CoordinatorEntity[MiniCoordinator], BinarySensorEntity):
     """On when too many consecutive failures stopped the polling."""
 
     _attr_has_entity_name = True
@@ -57,7 +57,7 @@ class PollingSuspended(CoordinatorEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key = "polling_suspended"
 
-    def __init__(self, coordinator: Any) -> None:
+    def __init__(self, coordinator: MiniCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_polling_suspended"
         self._attr_device_info = gateway_device(coordinator)
@@ -77,12 +77,12 @@ class PollingSuspended(CoordinatorEntity, BinarySensorEntity):
         return {"consecutive_failures": breaker.failures, "failure_limit": breaker.limit}
 
 
-class MiniBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class MiniBinarySensor(CoordinatorEntity[MiniCoordinator], BinarySensorEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
-        self, coordinator: Any, kind: str, unit: int, key: str, description: tuple[str, bool]
+        self, coordinator: MiniCoordinator, kind: str, unit: int, key: str, description: tuple[str, bool]
     ) -> None:
         super().__init__(coordinator)
         self.kind, self.unit, self.key = kind, unit, key
