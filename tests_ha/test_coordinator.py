@@ -159,3 +159,14 @@ async def test_unload_cancels_pending_probe(hass, entry, client):
 
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert coordinator._cancel_probe is None
+
+
+async def test_diagnostics_redacts_connection_details(hass, entry):
+    from custom_components.aermec_minimodbus10.diagnostics import async_get_config_entry_diagnostics
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["entry"]["host"] == "**REDACTED**"
+    assert "192.0.2.1" not in str(result["entry"])
+    assert result["polling"]["suspended"] is False
+    assert result["polling"]["failure_limit"] == 5
+    assert "units" in result and "data" in result
