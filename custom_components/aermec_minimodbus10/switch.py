@@ -53,7 +53,8 @@ class OnShieldSwitch(CoordinatorEntity[MiniCoordinator], SwitchEntity):
 
     @property
     def is_on(self) -> bool | None:
-        return self.coordinator.data.get("indoor", {}).get(self.unit, {}).get("on_shield")
+        value: bool | None = self.coordinator.data.get("indoor", {}).get(self.unit, {}).get("on_shield")
+        return value
 
     def _handle_coordinator_update(self) -> None:
         if not self._writing and self.coordinator.last_update_success and self.is_on is not None:

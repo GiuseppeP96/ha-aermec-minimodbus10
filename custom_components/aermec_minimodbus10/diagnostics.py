@@ -1,12 +1,19 @@
 """Diagnostics for MINIMODBUS10, with connection details redacted."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+
+from .coordinator import MiniConfigEntry
 
 TO_REDACT = {"host", "serial_port", "unique_id", "title", "name"}
 
 
-async def async_get_config_entry_diagnostics(hass, entry):
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: MiniConfigEntry
+) -> dict[str, Any]:
     coordinator = entry.runtime_data
     breaker = coordinator.breaker
     return {
@@ -21,6 +28,9 @@ async def async_get_config_entry_diagnostics(hass, entry):
             "consecutive_failures": breaker.failures,
             "failure_limit": breaker.limit,
         },
-        "units": {"indoor": sorted(coordinator.indoors), "outdoor": sorted(coordinator.outdoors)},
+        "units": {
+            "indoor": sorted(coordinator.indoors),
+            "outdoor": sorted(coordinator.outdoors),
+        },
         "data": coordinator.data,
     }

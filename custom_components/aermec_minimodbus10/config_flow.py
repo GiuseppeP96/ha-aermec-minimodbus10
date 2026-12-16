@@ -1,14 +1,19 @@
 """Configuration flow for MINIMODBUS10."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
+
 from .const import DOMAIN
 
 
-def _settings_schema(defaults):
+def _settings_schema(defaults: Mapping[str, Any]) -> Any:
     return vol.Schema({
         vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "Aermec MINIMODBUS10")): str,
         vol.Required("transport", default=defaults.get("transport", "serial")): vol.In(["serial", "tcp", "rtu_tcp"]),
@@ -20,7 +25,7 @@ def _settings_schema(defaults):
     })
 
 
-def _connection_schema(transport, defaults):
+def _connection_schema(transport: str, defaults: Mapping[str, Any]) -> Any:
     if transport == "serial":
         return vol.Schema({
             vol.Required("serial_port", default=defaults.get("serial_port", "")): vol.All(str, vol.Length(min=1)),
@@ -32,8 +37,8 @@ def _connection_schema(transport, defaults):
     })
 
 
-def _valid_slave(slave):
-    return (
+def _valid_slave(slave: Any) -> bool:
+    return bool(
         not isinstance(slave, bool)
         and isinstance(slave, (int, float))
         and 1 <= slave <= 247
@@ -41,7 +46,7 @@ def _valid_slave(slave):
     )
 
 
-async def async_test_connection(data):
+async def async_test_connection(data: Mapping[str, Any]) -> str | None:
     """Return None if the gateway answers a minimal read, otherwise an error key."""
     from .client import make_client
     from .gateway import Gateway
@@ -55,7 +60,7 @@ async def async_test_connection(data):
         gateway.close()
 
 
-def _gateway_unique_id(data):
+def _gateway_unique_id(data: Mapping[str, Any]) -> str:
     address = data["serial_port"] if data["transport"] == "serial" else f'{data[CONF_HOST].lower()}:{data[CONF_PORT]}'
     return f'{data["transport"]}:{address}:{data["slave"]}'
 
@@ -64,9 +69,10 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Set up or reconfigure a MINIMODBUS10 gateway."""
 
     VERSION = 1
+    _settings: dict[str, Any]
 
-    async def async_step_user(self, user_input=None):
-        errors = {}
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
             if not _valid_slave(user_input["slave"]):
                 errors["slave"] = "invalid_slave"
@@ -77,7 +83,7 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user", errors=errors, data_schema=_settings_schema(user_input or {}),
         )
 
-    async def async_step_connection(self, user_input=None):
+    async def async_step_connection(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             data = {**self._settings, **user_input}
             await self.async_set_unique_id(_gateway_unique_id(data))
@@ -93,9 +99,9 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=_connection_schema(self._settings["transport"], {}),
         )
 
-    async def async_step_reconfigure(self, user_input=None):
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
-        errors = {}
+        errors: dict[str, str] = {}
         if user_input is not None:
             if not _valid_slave(user_input["slave"]):
                 errors["slave"] = "invalid_slave"
@@ -107,7 +113,9 @@ class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=_settings_schema(user_input if user_input is not None else entry.data),
         )
 
-    async def async_step_reconfigure_connection(self, user_input=None):
+    async def async_step_reconfigure_connection(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
         if user_input is not None:
             data = {**self._settings, **user_input}

@@ -25,7 +25,7 @@ class GatewayResponseError(GatewayError):
 
 
 class Gateway:
-    def __init__(self, client, slave: int, write_enabled: bool = False):
+    def __init__(self, client: Any, slave: int, write_enabled: bool = False) -> None:
         if not 1 <= slave <= 247:
             raise ValueError("Modbus address must be 1..247")
         self._client_factory: Callable[[], Any] | None = client if callable(client) else None
@@ -35,8 +35,10 @@ class Gateway:
         self.lock = asyncio.Lock()
         self._last_request_end: float | None = None
 
-    async def _request(self, method: str, address: int, *, count=None, values=None):
-        kwargs = {"device_id": self.slave}
+    async def _request(
+        self, method: str, address: int, *, count: int | None = None, values: list[Any] | None = None
+    ) -> Any:
+        kwargs: dict[str, Any] = {"device_id": self.slave}
         if count is not None:
             kwargs["count"] = count
         if values is not None:
@@ -67,7 +69,7 @@ class Gateway:
             raise GatewayResponseError(f"{method} at {address}: {response}")
         return response
 
-    async def scan(self):
+    async def scan(self) -> tuple[list[int], list[int]]:
         """Read documented presence coils, not unpopulated unit registers."""
         async with self.lock:
             o = await self._request("read_coils", OUTDOOR_PRESENCE_COIL, count=MAX_OUTDOOR_UNITS)
@@ -77,7 +79,7 @@ class Gateway:
             return ([n + 1 for n, b in enumerate(i.bits[:MAX_INDOOR_UNITS]) if b],
                     [n + 1 for n, b in enumerate(o.bits[:MAX_OUTDOOR_UNITS]) if b])
 
-    async def probe(self):
+    async def probe(self) -> bool:
         """One minimal read to test whether line, converter and gateway answer.
 
         A Modbus exception response still proves the gateway is reachable.
@@ -92,10 +94,10 @@ class Gateway:
                 return False
             return True
 
-    async def update(self, indoors, outdoors):
+    async def update(self, indoors: list[int], outdoors: list[int]) -> dict[str, Any]:
         """Return one coherent snapshot; never retain stale values on failure."""
         async with self.lock:
-            result = {"indoor": {}, "outdoor": {}, "limits": {}}
+            result: dict[str, Any] = {"indoor": {}, "outdoor": {}, "limits": {}}
             for unit in indoors:
                 try:
                     r = await self._request("read_holding_registers", indoor_word(unit, 102), count=17)
@@ -159,7 +161,7 @@ class Gateway:
                 raise GatewayError("No discovered units responded successfully")
             return result
 
-    async def turn_off_indoor_units(self, system=None):
+    async def turn_off_indoor_units(self, system: int | None = None) -> dict[str, Any]:
         """Send normal individual OFF commands, then read their reported status.
 
         A successful Modbus write acknowledges the gateway, not the actual unit.
@@ -224,7 +226,7 @@ class Gateway:
                     failures[unit] = f"readback failed ({type(err).__name__})"
             return {"targeted": units, "failures": failures}
 
-    async def write_on_shield(self, unit, enabled):
+    async def write_on_shield(self, unit: int, enabled: bool) -> None:
         """Set the individual ON shield with FC15 and verify coil readback."""
         if not self.write_enabled:
             raise GatewayError("Writes disabled in configuration")
@@ -237,7 +239,7 @@ class Gateway:
             if not response.bits or not isinstance(response.bits[0], bool) or response.bits[0] != enabled:
                 raise GatewayError("ON shield readback not confirmed")
 
-    async def read_system_limit(self, system, kind):
+    async def read_system_limit(self, system: int, kind: str) -> int:
         """Read an optional system limit without affecting the main poll."""
         if kind not in ("capacity", "demand"):
             raise ValueError("Unsupported limit")
@@ -246,9 +248,9 @@ class Gateway:
             result = await self._request("read_holding_registers", address, count=1)
             if len(result.registers) != 1:
                 raise GatewayError("Incomplete limit response")
-            return result.registers[0]
+            return int(result.registers[0])
 
-    async def write_limit(self, system, kind, value):
+    async def write_limit(self, system: int | None, kind: str, value: float) -> None:
         """Write a documented limit; the gateway's response is not physical feedback."""
         if not self.write_enabled:
             raise GatewayError("Writes disabled in configuration")
@@ -266,7 +268,7 @@ class Gateway:
         async with self.lock:
             await self._request("write_registers", address, values=[raw])
 
-    async def write(self, unit: int, command: str, value):
+    async def write(self, unit: int, command: str, value: Any) -> None:
         """Write only documented individual-unit registers using FC16."""
         if not self.write_enabled:
             raise GatewayError("Writes disabled in configuration")
@@ -289,7 +291,7 @@ class Gateway:
         async with self.lock:
             await self._request("write_registers", indoor_word(unit, word), values=[raw])
 
-    def close(self):
+    def close(self) -> None:
         if self.client is not None:
             client = self.client
             if self._client_factory is not None:

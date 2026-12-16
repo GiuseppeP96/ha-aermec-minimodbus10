@@ -101,4 +101,5 @@ class MiniBinarySensor(CoordinatorEntity[MiniCoordinator], BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        return self.coordinator.data[self.kind].get(self.unit, {}).get(self.key)
+        value: bool | None = self.coordinator.data[self.kind].get(self.unit, {}).get(self.key)
+        return value

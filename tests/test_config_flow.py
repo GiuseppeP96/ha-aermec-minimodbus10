@@ -49,6 +49,7 @@ vol.Length = lambda **kwargs: kwargs
 vol.In = lambda values: values
 config_entries = types.ModuleType("homeassistant.config_entries")
 config_entries.ConfigFlow = ConfigFlow
+config_entries.ConfigFlowResult = dict
 const = types.ModuleType("homeassistant.const")
 const.CONF_HOST, const.CONF_NAME, const.CONF_PORT = "host", "name", "port"
 selector = types.ModuleType("homeassistant.helpers.selector")

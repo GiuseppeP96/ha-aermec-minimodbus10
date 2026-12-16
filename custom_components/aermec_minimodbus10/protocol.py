@@ -1,4 +1,7 @@
 """Aermec MINIMODBUS10 protocol 2.2: zero-based addresses."""
+from __future__ import annotations
+
+from typing import Any
 
 MAX_INDOOR_UNITS = 128
 MAX_OUTDOOR_UNITS = 16
@@ -31,7 +34,7 @@ FAILURE_LIMIT = 5
 PROBE_DELAYS = (300, 900, 1800, 3600)
 
 
-def probe_delay(attempt: int, delays: tuple = PROBE_DELAYS) -> int:
+def probe_delay(attempt: int, delays: tuple[int, ...] = PROBE_DELAYS) -> int:
     """Delay before probe number `attempt` (0-based), capped at the last value."""
     if attempt < 0:
         raise ValueError("Attempt must not be negative")
@@ -116,7 +119,7 @@ def temperature_word(value: float) -> int:
     return round(value * 10)
 
 
-def decode_indoor(registers: list[int]) -> dict:
+def decode_indoor(registers: list[int]) -> dict[str, Any]:
     """Decode 17 registers beginning at word 102."""
     if len(registers) < 17:
         raise ValueError("Short indoor response")

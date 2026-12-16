@@ -65,7 +65,8 @@ class SystemLimit(CoordinatorEntity[MiniCoordinator], NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        return self.coordinator.data.get("limits", {}).get(self.system, {}).get(self.kind)
+        value: float | None = self.coordinator.data.get("limits", {}).get(self.system, {}).get(self.kind)
+        return value
 
     async def async_set_native_value(self, value: float) -> None:
         if not self.available:

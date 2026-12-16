@@ -60,7 +60,8 @@ class MiniClimate(CoordinatorEntity[MiniCoordinator], ClimateEntity):
 
     @property
     def _status(self) -> dict[str, Any]:
-        return self.coordinator.data["indoor"].get(self.unit, {})
+        status: dict[str, Any] = self.coordinator.data["indoor"].get(self.unit, {})
+        return status
 
     @property
     def hvac_mode(self) -> HVACMode | None:
