@@ -7,7 +7,7 @@ Integrazione custom indipendente, ispirata all'organizzazione di [daikin_d3net](
 ## Funzionalità previste
 
 - Trasporti configurabili: RTU seriale RS485 (default 9600 8N1), Modbus TCP e RTU su TCP tramite convertitore compatibile.
-- Scansione delle unità interne ed esterne all'avvio; ricaricare l'integrazione dopo modifiche alla topologia.
+- Scansione delle unità interne ed esterne all'avvio e poi ogni 10 cicli di aggiornamento; il pulsante «Restart scan» forza una nuova scansione (vedi sezione dedicata).
 - Un dispositivo e un'entità climate per unità interna individuata. Il dispositivo interno viene collegato alla rispettiva unità esterna quando il registro di associazione è disponibile.
 - Diagnostica di unità esterne: temperatura ambiente, conteggio unità interne in funzione, modo operativo, stato compressore, sbrinamento e alcuni allarmi. Diagnostica delle unità interne e temperatura di mandata.
 - Comandi individuali di modo, accensione/spegnimento, temperatura e blocco sperimentale della sola accensione **solo se abilitati esplicitamente**. Non sono esposti comandi di emergenza, gruppo o blocco remoto completo. Le modalità disponibili dipendono dal modello e dalle condizioni dell'impianto; il gateway può rifiutare o non applicare un comando.
@@ -107,7 +107,7 @@ Copiare `custom_components/aermec_minimodbus10` nella cartella `config/custom_co
 
 Il gateway MiniModbus10 è nativamente RTU RS485: la scelta TCP o RTU su TCP dipende dal convertitore impiegato. La compatibilità della dipendenza `pymodbus` e della porta seriale con l'installazione Home Assistant non è ancora stata verificata.
 
-La scansione iniziale crea le entità corrispondenti alle coil di presenza rilevate; gli errori iniziali del gateway possono richiedere un successivo tentativo. La scansione non aggiorna automaticamente l'elenco delle unità durante il funzionamento.
+La scansione iniziale crea le entità corrispondenti alle coil di presenza rilevate; gli errori iniziali del gateway possono richiedere un successivo tentativo. Le scansioni successive (periodiche o forzate) ricaricano l'integrazione se rilevano unità nuove; le unità scomparse non vengono rimosse.
 
 Per modificare una configurazione esistente, aprire Impostazioni → Dispositivi
 e servizi → Aermec MINIMODBUS10 e selezionare «Riconfigura» dal menu della
@@ -131,6 +131,16 @@ ripetute automaticamente. Risposte Modbus negative o dati incompleti di una
 singola unità rendono indisponibile quella unità senza bloccare le altre;
 un errore di trasporto può invece rendere indisponibile l'intero aggiornamento.
 La riconnessione deve ancora essere verificata sul gateway reale.
+
+## Sospensione delle letture e riscansione
+
+Se 5 cicli di aggiornamento consecutivi falliscono interamente, l'integrazione **sospende il polling** per non insistere su una linea guasta. Un'unità che non risponde non conta come fallimento del ciclo.
+
+- Il sensore diagnostico **Polling suspended** (sul dispositivo gateway) diventa attivo e riporta il numero di fallimenti consecutivi.
+- Il pulsante **Restart scan** azzera il contatore, rilegge le coil di presenza e riprende il polling. È sempre disponibile, anche con le scritture disabilitate e durante la sospensione.
+- La presenza delle unità viene riletta ogni 10 cicli. Se compaiono unità nuove l'integrazione si ricarica per crearne le entità. Le unità scomparse non vengono rimosse: diventano non disponibili.
+
+Il limite di 5 fallimenti è fisso nel codice (`FAILURE_LIMIT` in `protocol.py`). Il comportamento è coperto solo da test offline, non verificato in Home Assistant.
 
 ## Test offline
 

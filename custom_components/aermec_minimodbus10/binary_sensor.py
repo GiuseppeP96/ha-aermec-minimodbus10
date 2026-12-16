@@ -3,7 +3,7 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.const import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .entity import indoor_device, outdoor_device
+from .entity import gateway_device, indoor_device, outdoor_device
 
 INDOOR = {
     "communication_error": ("Gateway communication fault", True),
@@ -25,6 +25,7 @@ OUTDOOR = {
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
+    async_add_entities([PollingSuspended(coordinator)])
     async_add_entities([
         MiniBinarySensor(coordinator, kind, unit, key, description)
         for kind, units, definitions in (
@@ -34,6 +35,34 @@ async def async_setup_entry(hass, entry, async_add_entities):
         for unit in units
         for key, description in definitions.items()
     ])
+
+
+class PollingSuspended(CoordinatorEntity, BinarySensorEntity):
+    """On when too many consecutive failures stopped the polling."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_name = "Polling suspended"
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_polling_suspended"
+        self._attr_device_info = gateway_device(coordinator)
+
+    @property
+    def available(self):
+        # Must stay visible while polling is suspended and updates are failing.
+        return True
+
+    @property
+    def is_on(self):
+        return self.coordinator.breaker.tripped
+
+    @property
+    def extra_state_attributes(self):
+        breaker = self.coordinator.breaker
+        return {"consecutive_failures": breaker.failures, "failure_limit": breaker.limit}
 
 
 class MiniBinarySensor(CoordinatorEntity, BinarySensorEntity):

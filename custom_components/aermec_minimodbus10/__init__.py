@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .gateway import Gateway, GatewayError
+from .protocol import FailureBreaker, should_rescan
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SWITCH]
@@ -32,13 +33,45 @@ class MiniCoordinator(DataUpdateCoordinator):
         self.gateway = gateway
         self.indoors = indoors
         self.outdoors = outdoors
+        self.breaker = FailureBreaker()
+        self._cycle = 0
+        self._force_rescan = False
 
     async def _async_update_data(self):
+        if self.breaker.tripped:
+            raise UpdateFailed("Polling suspended after too many failures: use 'Restart scan'")
         try:
             async with asyncio.timeout(120):
-                return await self.gateway.update(self.indoors, self.outdoors)
+                if self._force_rescan or should_rescan(self._cycle):
+                    self._force_rescan = False
+                    indoors, outdoors = await self.gateway.scan()
+                    if set(indoors) - set(self.indoors) or set(outdoors) - set(self.outdoors):
+                        # Entities are created once at setup: reload to add the new units.
+                        # Units that disappeared are kept and simply become unavailable.
+                        _LOGGER.info("New units detected, reloading the integration")
+                        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+                self._cycle += 1
+                data = await self.gateway.update(self.indoors, self.outdoors)
+                self.breaker.record_success()
+                return data
         except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:
+            if self.breaker.record_failure():
+                # Stop polling entirely so a dead bus is not hammered until the user restarts.
+                self.update_interval = None
+                _LOGGER.error(
+                    "MINIMODBUS10: %s consecutive failed cycles, polling suspended. "
+                    "Press 'Restart scan' to resume. Last error: %s",
+                    self.breaker.limit, err,
+                )
             raise UpdateFailed(f"MINIMODBUS10 communication error: {err}") from err
+
+    async def async_restart_scan(self):
+        """Clear the failure state, re-read unit presence and resume polling."""
+        self.breaker.reset()
+        self._cycle = 0
+        self._force_rescan = True
+        self.update_interval = timedelta(seconds=self.entry.data["interval"])
+        await self.async_refresh()
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

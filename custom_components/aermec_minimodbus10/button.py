@@ -11,12 +11,36 @@ from .gateway import GatewayError
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
+    # Restart scan only reads from the bus, so it exists even with writes disabled.
+    async_add_entities([RestartScan(coordinator)])
     if not coordinator.gateway.write_enabled:
         return
     async_add_entities(
         [StopIndoorUnits(coordinator, None)]
         + [StopIndoorUnits(coordinator, system) for system in coordinator.outdoors]
     )
+
+
+class RestartScan(CoordinatorEntity, ButtonEntity):
+    """Clear the failure state, re-read unit presence and resume polling."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Restart scan"
+    _attr_icon = "mdi:radar"
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_restart_scan"
+        self._attr_device_info = gateway_device(coordinator)
+
+    @property
+    def available(self):
+        # Must stay usable while polling is suspended and updates are failing.
+        return True
+
+    async def async_press(self):
+        await self.coordinator.async_restart_scan()
 
 
 class StopIndoorUnits(CoordinatorEntity, ButtonEntity):

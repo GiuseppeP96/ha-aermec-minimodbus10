@@ -24,6 +24,48 @@ FAN_WRITE = {
 }
 
 
+RESCAN_EVERY = 10
+FAILURE_LIMIT = 5
+
+
+def should_rescan(cycle: int, every: int = RESCAN_EVERY) -> bool:
+    """Re-read unit presence every `every` cycles; the first cycle follows setup's scan."""
+    return cycle > 0 and cycle % every == 0
+
+
+class FailureBreaker:
+    """Suspend polling after too many consecutive failed update cycles.
+
+    Only whole-cycle failures count; a single unit that does not answer does not.
+    Once tripped it stays tripped until reset() is called explicitly.
+    """
+
+    def __init__(self, limit: int = FAILURE_LIMIT):
+        if limit < 1:
+            raise ValueError("Failure limit must be at least 1")
+        self.limit = limit
+        self.failures = 0
+        self.tripped = False
+
+    def record_failure(self) -> bool:
+        """Register a failed cycle; return True only when this call trips the breaker."""
+        if self.tripped:
+            return False
+        self.failures += 1
+        if self.failures >= self.limit:
+            self.tripped = True
+            return True
+        return False
+
+    def record_success(self) -> None:
+        if not self.tripped:
+            self.failures = 0
+
+    def reset(self) -> None:
+        self.failures = 0
+        self.tripped = False
+
+
 def indoor_word(unit: int, word: int) -> int:
     """Translate an IDU 1 register into the corresponding IDU register."""
     if not 1 <= unit <= MAX_INDOOR_UNITS or not 102 <= word <= 126:
