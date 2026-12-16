@@ -159,3 +159,14 @@ I test usano un client simulato e non verificano Home Assistant, la versione eff
 ## Stato del progetto
 
 Il repository GitHub è indicato nel manifest. Nessuna compatibilità con modelli specifici o versioni di Home Assistant è stata certificata.
+
+### Test con Home Assistant reale
+
+I test in `tests_ha/` girano contro il core di Home Assistant (installato con `pytest-homeassistant-custom-component`, richiede Python 3.14) con un client Modbus simulato. Coprono setup, scaricamento, sospensione e riavvio del polling, sonda automatica, config flow (inclusa la verifica della connessione) e diagnostics:
+
+```sh
+pip install pytest-homeassistant-custom-component pytest-cov pymodbus==3.13.1 pyserial==3.5
+python -m pytest -q tests_ha --cov=custom_components/aermec_minimodbus10
+```
+
+Copertura misurata dei soli `tests_ha`: VMF-E6 84%, MINIMODBUS10 66% (la logica dei gateway è coperta in più dagli unittest). Restano non coperti, tra l'altro, le entità con scritture abilitate e molte diramazioni d'errore. Non sostituiscono la prova su hardware reale.
