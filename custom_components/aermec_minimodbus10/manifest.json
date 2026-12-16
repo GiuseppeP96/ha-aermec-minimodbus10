@@ -1,11 +1,15 @@
 {
   "domain": "aermec_minimodbus10",
   "name": "Aermec MINIMODBUS10",
-  "version": "0.4.0",
+  "codeowners": [
+    "@GiuseppeP96"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/GiuseppeP96/ha-aermec-minimodbus10",
-  "issue_tracker": "https://github.com/GiuseppeP96/ha-aermec-minimodbus10/issues",
-  "codeowners": ["@GiuseppeP96"],
   "iot_class": "local_polling",
-  "requirements": ["pymodbus==3.13.1", "pyserial==3.5"]
+  "issue_tracker": "https://github.com/GiuseppeP96/ha-aermec-minimodbus10/issues",
+  "requirements": [
+    "pymodbus>=3.13.1"
+  ],
+  "version": "0.4.1"
 }
