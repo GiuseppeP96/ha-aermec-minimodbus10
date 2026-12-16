@@ -1,6 +1,9 @@
 {
   "domain": "aermec_minimodbus10",
   "name": "Aermec MINIMODBUS10",
+  "categories": [
+    "climate.heat_pumps_air_conditioning"
+  ],
   "codeowners": [
     "@GiuseppeP96"
   ],
