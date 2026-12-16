@@ -74,6 +74,21 @@ class Gateway:
             return ([n + 1 for n, b in enumerate(i.bits[:MAX_INDOOR_UNITS]) if b],
                     [n + 1 for n, b in enumerate(o.bits[:MAX_OUTDOOR_UNITS]) if b])
 
+    async def probe(self):
+        """One minimal read to test whether line, converter and gateway answer.
+
+        A Modbus exception response still proves the gateway is reachable.
+        Returns True if something answered, False on any transport failure.
+        """
+        async with self.lock:
+            try:
+                await self._request("read_coils", OUTDOOR_PRESENCE_COIL, count=1)
+            except GatewayResponseError:
+                return True
+            except GatewayError:
+                return False
+            return True
+
     async def update(self, indoors, outdoors):
         """Return one coherent snapshot; never retain stale values on failure."""
         async with self.lock:

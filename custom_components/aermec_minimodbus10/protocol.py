@@ -26,6 +26,16 @@ FAN_WRITE = {
 
 RESCAN_EVERY = 10
 FAILURE_LIMIT = 5
+# Seconds before each automatic recovery probe after polling is suspended.
+# The last value repeats, so the probe keeps running hourly until the line is back.
+PROBE_DELAYS = (300, 900, 1800, 3600)
+
+
+def probe_delay(attempt: int, delays: tuple = PROBE_DELAYS) -> int:
+    """Delay before probe number `attempt` (0-based), capped at the last value."""
+    if attempt < 0:
+        raise ValueError("Attempt must not be negative")
+    return delays[min(attempt, len(delays) - 1)]
 
 
 def should_rescan(cycle: int, every: int = RESCAN_EVERY) -> bool:

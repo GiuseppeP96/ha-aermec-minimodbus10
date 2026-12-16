@@ -1,7 +1,7 @@
 """Offline tests for the rescan schedule and the failure breaker."""
 import unittest
 
-from test_gateway import p
+from test_gateway import Client, Response, g, p
 
 
 class RescanScheduleTests(unittest.TestCase):
@@ -11,6 +11,42 @@ class RescanScheduleTests(unittest.TestCase):
     def test_rescans_every_n_cycles(self):
         self.assertEqual([c for c in range(31) if p.should_rescan(c)], [10, 20, 30])
         self.assertEqual([c for c in range(7) if p.should_rescan(c, 3)], [3, 6])
+
+
+class ProbeDelayTests(unittest.TestCase):
+    def test_schedule_grows_then_repeats_hourly(self):
+        self.assertEqual([p.probe_delay(n) for n in range(7)],
+                         [300, 900, 1800, 3600, 3600, 3600, 3600])
+
+    def test_negative_attempt_rejected(self):
+        with self.assertRaises(ValueError):
+            p.probe_delay(-1)
+
+
+class GatewayProbeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_probe_true_when_gateway_answers(self):
+        client = Client()
+        gw = g.Gateway(lambda: client, 1)
+        self.assertTrue(await gw.probe())
+        self.assertEqual(client.calls, [("read_coils", 88, 1, 1)])
+
+    async def test_probe_true_on_exception_response(self):
+        class Refusing(Client):
+            async def read_coils(self, address, *, count, device_id):
+                return Response(error=True)
+
+        gw = g.Gateway(lambda: Refusing(), 1)
+        self.assertTrue(await gw.probe())
+
+    async def test_probe_false_on_transport_failure(self):
+        class Dead(Client):
+            connected = False
+
+            async def connect(self):
+                return False
+
+        gw = g.Gateway(lambda: Dead(), 1)
+        self.assertFalse(await gw.probe())
 
 
 class FailureBreakerTests(unittest.TestCase):

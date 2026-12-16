@@ -134,10 +134,14 @@ La riconnessione deve ancora essere verificata sul gateway reale.
 
 ## Sospensione delle letture e riscansione
 
-Se 5 cicli di aggiornamento consecutivi falliscono interamente, l'integrazione **sospende il polling** per non insistere su una linea guasta. Un'unità che non risponde non conta come fallimento del ciclo.
+Se 5 cicli di aggiornamento consecutivi falliscono interamente, l'integrazione **sospende il polling** per non insistere su una linea guasta.
+
+**Conta come ciclo fallito:** errore di trasporto (connessione rifiutata, timeout, nessuna risposta), scansione fallita o incompleta, oppure **nessuna unità rilevata risponde correttamente**.
+**Non conta:** un'exception response Modbus, una risposta incompleta o un dato non valido su una singola unità, finché almeno un'altra unità risponde. Un timeout, invece, fa fallire l'intero ciclo anche se riguarda una sola unità: un'unità spenta che causa timeout può quindi portare alla sospensione. Il comportamento reale del gateway con unità assenti va verificato sul campo.
 
 - Il sensore diagnostico **Polling suspended** (sul dispositivo gateway) diventa attivo e riporta il numero di fallimenti consecutivi.
 - Il pulsante **Restart scan** azzera il contatore, rilegge le coil di presenza e riprende il polling. È sempre disponibile, anche con le scritture disabilitate e durante la sospensione.
+- **Recupero automatico:** durante la sospensione viene eseguita una sola lettura di prova (una coil) dopo 5, 15, 30 minuti e poi **ogni ora, senza fermarsi**. Se il gateway risponde (anche con un'exception response Modbus) il polling riprende e la presenza delle unità viene riletta. Il contatore dei tentativi si azzera quando un aggiornamento completo riesce.
 - La presenza delle unità viene riletta ogni 10 cicli. Se compaiono unità nuove l'integrazione si ricarica per crearne le entità. Le unità scomparse non vengono rimosse: diventano non disponibili.
 
 Il limite di 5 fallimenti è fisso nel codice (`FAILURE_LIMIT` in `protocol.py`). Il comportamento è coperto solo da test offline, non verificato in Home Assistant.
