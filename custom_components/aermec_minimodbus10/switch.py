@@ -1,7 +1,14 @@
 """Experimental individual ON shielding for MINIMODBUS10."""
+from __future__ import annotations
+
+from typing import Any
+
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
@@ -11,7 +18,9 @@ from .gateway import GatewayError
 PARALLEL_UPDATES = 1
 
 
-async def async_setup_entry(hass, entry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     coordinator = entry.runtime_data
     if not coordinator.gateway.write_enabled:
         return
@@ -22,11 +31,11 @@ class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
     """ON means shielding is active, not that the indoor unit is running."""
 
     _attr_has_entity_name = True
-    _attr_name = "Blocco accensione locale (sperimentale)"
+    _attr_translation_key = "local_power_on_lock"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
 
-    def __init__(self, coordinator, unit):
+    def __init__(self, coordinator: Any, unit: int) -> None:
         super().__init__(coordinator)
         self.unit = unit
         self._pending_read = False
@@ -35,7 +44,7 @@ class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
         self._attr_device_info = indoor_device(coordinator, unit)
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return (
             super().available
             and not self._pending_read
@@ -43,17 +52,17 @@ class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
         )
 
     @property
-    def is_on(self):
+    def is_on(self) -> bool | None:
         return self.coordinator.data.get("indoor", {}).get(self.unit, {}).get("on_shield")
 
-    def _handle_coordinator_update(self):
+    def _handle_coordinator_update(self) -> None:
         if not self._writing and self.coordinator.last_update_success and self.is_on is not None:
             self._pending_read = False
         super()._handle_coordinator_update()
 
-    async def _set_shield(self, enabled):
+    async def _set_shield(self, enabled: bool) -> None:
         if not self.available:
-            raise HomeAssistantError("Stato del blocco non disponibile; comando non inviato")
+            raise HomeAssistantError("Lock state unavailable; command not sent")
         self._pending_read = True
         self._writing = True
         self.async_write_ha_state()
@@ -61,14 +70,14 @@ class OnShieldSwitch(CoordinatorEntity, SwitchEntity):
             await self.coordinator.gateway.write_on_shield(self.unit, enabled)
         except (GatewayError, ModbusException, OSError, TimeoutError, ValueError) as err:
             raise HomeAssistantError(
-                f"Blocco accensione non confermato; esito potenzialmente incerto: {err}"
+                f"Power-on lock not confirmed; the outcome may be uncertain: {err}"
             ) from err
         finally:
             self._writing = False
             await self.coordinator.async_request_refresh()
 
-    async def async_turn_on(self, **kwargs):
+    async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set_shield(True)
 
-    async def async_turn_off(self, **kwargs):
+    async def async_turn_off(self, **kwargs: Any) -> None:
         await self._set_shield(False)

@@ -1,7 +1,14 @@
-"""Experimental, opt-in commands to stop indoor units."""
+"""Restart-scan button and experimental, opt-in commands to stop indoor units."""
+from __future__ import annotations
+
+from typing import Any
+
 from homeassistant.components.button import ButtonEntity
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
@@ -11,7 +18,9 @@ from .gateway import GatewayError
 PARALLEL_UPDATES = 1
 
 
-async def async_setup_entry(hass, entry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     coordinator = entry.runtime_data
     # Restart scan only reads from the bus, so it exists even with writes disabled.
     async_add_entities([RestartScan(coordinator)])
@@ -28,20 +37,19 @@ class RestartScan(CoordinatorEntity, ButtonEntity):
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_name = "Restart scan"
-    _attr_icon = "mdi:radar"
+    _attr_translation_key = "restart_scan"
 
-    def __init__(self, coordinator):
+    def __init__(self, coordinator: Any) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_gateway_restart_scan"
         self._attr_device_info = gateway_device(coordinator)
 
     @property
-    def available(self):
+    def available(self) -> bool:
         # Must stay usable while polling is suspended and updates are failing.
         return True
 
-    async def async_press(self):
+    async def async_press(self) -> None:
         await self.coordinator.async_restart_scan()
 
 
@@ -51,9 +59,8 @@ class StopIndoorUnits(CoordinatorEntity, ButtonEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
-    _attr_icon = "mdi:power"
 
-    def __init__(self, coordinator, system):
+    def __init__(self, coordinator: Any, system: int | None) -> None:
         super().__init__(coordinator)
         self.system = system
         suffix = f"outdoor_{system}" if system is not None else "gateway"
@@ -63,20 +70,18 @@ class StopIndoorUnits(CoordinatorEntity, ButtonEntity):
             if system is not None
             else gateway_device(coordinator)
         )
-        self._attr_name = (
-            "Spegni unità interne associate"
-            if system is not None
-            else "Spegni tutte le unità interne del gateway"
+        self._attr_translation_key = (
+            "stop_associated_indoor_units" if system is not None else "stop_all_indoor_units"
         )
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return super().available and (
             self.system is None
             or self.system in self.coordinator.data["outdoor"]
         )
 
-    async def async_press(self):
+    async def async_press(self) -> None:
         if not self.available:
             raise HomeAssistantError("Gateway or outdoor system unavailable; no commands sent")
         try:

@@ -1,0 +1,68 @@
+{
+  "entity": {
+    "sensor": {
+      "indoor_outlet_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "indoor_fan_speed": {
+        "default": "mdi:fan"
+      },
+      "indoor_mode_code": {
+        "default": "mdi:cog"
+      },
+      "outdoor_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "outdoor_running_indoor_units": {
+        "default": "mdi:air-conditioner"
+      },
+      "outdoor_system_mode_code": {
+        "default": "mdi:cog"
+      },
+      "outdoor_emergency_code": {
+        "default": "mdi:alert-octagon-outline"
+      }
+    },
+    "binary_sensor": {
+      "polling_suspended": {
+        "default": "mdi:pause-circle-outline"
+      },
+      "outdoor_compressor_running": {
+        "default": "mdi:engine"
+      },
+      "outdoor_defrosting": {
+        "default": "mdi:snowflake-melt"
+      },
+      "outdoor_refrigerant_loss": {
+        "default": "mdi:gas-cylinder"
+      }
+    },
+    "button": {
+      "restart_scan": {
+        "default": "mdi:radar"
+      },
+      "stop_associated_indoor_units": {
+        "default": "mdi:power"
+      },
+      "stop_all_indoor_units": {
+        "default": "mdi:power"
+      }
+    },
+    "number": {
+      "system_capacity_limit": {
+        "default": "mdi:gauge"
+      },
+      "system_demand_limit": {
+        "default": "mdi:gauge"
+      },
+      "gateway_demand_limit_command": {
+        "default": "mdi:gauge-empty"
+      }
+    },
+    "switch": {
+      "local_power_on_lock": {
+        "default": "mdi:lock"
+      }
+    }
+  }
+}

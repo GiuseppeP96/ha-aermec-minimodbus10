@@ -58,6 +58,9 @@ stubs = {
     "homeassistant.const": const_module,
     "homeassistant.exceptions": exceptions_module,
     "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
+    "homeassistant.config_entries": types.SimpleNamespace(ConfigEntry=object),
+    "homeassistant.core": types.SimpleNamespace(HomeAssistant=object),
+    "homeassistant.helpers.entity_platform": types.SimpleNamespace(AddEntitiesCallback=object),
     "homeassistant.helpers.update_coordinator": coordinator_module,
     "pymodbus": types.ModuleType("pymodbus"),
     "pymodbus.exceptions": pymodbus_exceptions,
@@ -156,7 +159,7 @@ class SwitchTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_write_refreshes_and_reports_uncertainty(self):
         entity = platform.OnShieldSwitch(self.coordinator, 1)
         self.gateway.error = platform.GatewayError("readback failed")
-        with self.assertRaisesRegex(HomeAssistantError, "incerto"):
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain"):
             await entity.async_turn_on()
         self.assertEqual(self.gateway.calls, [(1, True)])
         self.assertEqual(self.refreshes, 1)

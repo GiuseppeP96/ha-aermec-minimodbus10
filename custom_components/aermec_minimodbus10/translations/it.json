@@ -10,6 +10,13 @@
           "slave": "Indirizzo Modbus del gateway",
           "interval": "Intervallo di aggiornamento (secondi)",
           "write_enabled": "Abilita i comandi Modbus"
+        },
+        "data_description": {
+          "name": "Nome mostrato in Home Assistant per questo gateway.",
+          "transport": "serial = RS485 diretto; tcp = Modbus TCP; rtu_tcp = RTU incapsulato su TCP tramite convertitore.",
+          "slave": "Indirizzo Modbus del gateway (1-247).",
+          "interval": "Secondi tra due letture. Valori bassi aumentano il traffico sul bus.",
+          "write_enabled": "Abilita i comandi. Lasciare disattivato fino al collaudo in sola lettura."
         }
       },
       "reconfigure": {
@@ -21,6 +28,13 @@
           "slave": "Indirizzo Modbus del gateway",
           "interval": "Intervallo di aggiornamento (secondi)",
           "write_enabled": "Abilita i comandi Modbus"
+        },
+        "data_description": {
+          "name": "Nome mostrato in Home Assistant per questo gateway.",
+          "transport": "serial = RS485 diretto; tcp = Modbus TCP; rtu_tcp = RTU incapsulato su TCP tramite convertitore.",
+          "slave": "Indirizzo Modbus del gateway (1-247).",
+          "interval": "Secondi tra due letture. Valori bassi aumentano il traffico sul bus.",
+          "write_enabled": "Abilita i comandi. Lasciare disattivato fino al collaudo in sola lettura."
         }
       },
       "reconfigure_connection": {
@@ -30,6 +44,12 @@
           "baudrate": "Velocità seriale",
           "host": "Indirizzo host",
           "port": "Porta TCP"
+        },
+        "data_description": {
+          "serial_port": "Percorso del dispositivo seriale, ad esempio /dev/ttyUSB0.",
+          "baudrate": "Velocità della linea RS485; deve coincidere con il gateway.",
+          "host": "Indirizzo IP o nome host del convertitore.",
+          "port": "Porta TCP del convertitore (di solito 502)."
         }
       },
       "connection": {
@@ -39,6 +59,12 @@
           "baudrate": "Velocità seriale",
           "host": "Indirizzo host",
           "port": "Porta TCP"
+        },
+        "data_description": {
+          "serial_port": "Percorso del dispositivo seriale, ad esempio /dev/ttyUSB0.",
+          "baudrate": "Velocità della linea RS485; deve coincidere con il gateway.",
+          "host": "Indirizzo IP o nome host del convertitore.",
+          "port": "Porta TCP del convertitore (di solito 502)."
         }
       }
     },
@@ -48,6 +74,99 @@
     "error": {
       "invalid_slave": "Inserisci un indirizzo Modbus intero tra 1 e 247.",
       "cannot_connect": "Impossibile comunicare con il gateway: verifica indirizzo, porta e cablaggio."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "indoor_outlet_temperature": {
+        "name": "Temperatura aria di mandata"
+      },
+      "indoor_fan_speed": {
+        "name": "Velocità effettiva ventola"
+      },
+      "indoor_mode_code": {
+        "name": "Codice modo operativo"
+      },
+      "outdoor_temperature": {
+        "name": "Temperatura esterna"
+      },
+      "outdoor_running_indoor_units": {
+        "name": "Unità interne in funzione"
+      },
+      "outdoor_system_mode_code": {
+        "name": "Codice modo sistema"
+      },
+      "outdoor_emergency_code": {
+        "name": "Codice funzionamento di emergenza"
+      }
+    },
+    "binary_sensor": {
+      "polling_suspended": {
+        "name": "Letture sospese"
+      },
+      "indoor_gateway_communication_fault": {
+        "name": "Guasto comunicazione gateway"
+      },
+      "indoor_general_fault": {
+        "name": "Guasto generale"
+      },
+      "outdoor_communication_fault": {
+        "name": "Guasto di comunicazione"
+      },
+      "outdoor_refrigerant_loss": {
+        "name": "Protezione perdita refrigerante"
+      },
+      "outdoor_board_communication_fault": {
+        "name": "Guasto comunicazione scheda principale/drive"
+      },
+      "outdoor_phase_sequence_protection": {
+        "name": "Protezione sequenza fasi"
+      },
+      "outdoor_shutdown_fault": {
+        "name": "Guasto di arresto sistema"
+      },
+      "outdoor_unit_communication_fault": {
+        "name": "Guasto comunicazione unità"
+      },
+      "outdoor_general_fault": {
+        "name": "Guasto generale"
+      },
+      "outdoor_gateway_communication_fault": {
+        "name": "Guasto comunicazione gateway"
+      },
+      "outdoor_compressor_running": {
+        "name": "Compressore in funzione"
+      },
+      "outdoor_defrosting": {
+        "name": "Sbrinamento"
+      }
+    },
+    "button": {
+      "restart_scan": {
+        "name": "Riavvia scansione"
+      },
+      "stop_associated_indoor_units": {
+        "name": "Spegni unità interne associate"
+      },
+      "stop_all_indoor_units": {
+        "name": "Spegni tutte le unità interne del gateway"
+      }
+    },
+    "number": {
+      "system_capacity_limit": {
+        "name": "Limite capacità sistema (sperimentale)"
+      },
+      "system_demand_limit": {
+        "name": "Limite potenza richiesta sistema (sperimentale)"
+      },
+      "gateway_demand_limit_command": {
+        "name": "Ultimo comando limite potenza gateway (sperimentale)"
+      }
+    },
+    "switch": {
+      "local_power_on_lock": {
+        "name": "Blocco accensione locale (sperimentale)"
+      }
     }
   }
 }

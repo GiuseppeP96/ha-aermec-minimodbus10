@@ -1,9 +1,14 @@
 """Climate entities for detected MINIMODBUS10 indoor units."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pymodbus.exceptions import ModbusException
 
@@ -14,7 +19,9 @@ from .protocol import FAN_WRITE, MODE_WRITE
 PARALLEL_UPDATES = 1
 
 
-async def async_setup_entry(hass, entry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     coordinator = entry.runtime_data
     async_add_entities(MiniClimate(coordinator, unit) for unit in coordinator.indoors)
 
@@ -29,7 +36,7 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
     _attr_max_temp = 30
     _attr_target_temperature_step = 0.1
 
-    def __init__(self, coordinator, unit):
+    def __init__(self, coordinator: Any, unit: int) -> None:
         super().__init__(coordinator)
         self.unit = unit
         self._attr_unique_id = f"{coordinator.entry.entry_id}_indoor_{unit}_climate"
@@ -48,15 +55,15 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
             self._attr_hvac_modes = []
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return super().available and self.unit in self.coordinator.data["indoor"]
 
     @property
-    def _status(self):
+    def _status(self) -> dict[str, Any]:
         return self.coordinator.data["indoor"].get(self.unit, {})
 
     @property
-    def hvac_mode(self):
+    def hvac_mode(self) -> HVACMode | None:
         state = self._status
         if state.get("power") is False:
             return HVACMode.OFF
@@ -65,20 +72,20 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
         return None
 
     @property
-    def current_temperature(self):
+    def current_temperature(self) -> float | None:
         return self._status.get("current_temperature")
 
     @property
-    def target_temperature(self):
+    def target_temperature(self) -> float | None:
         return self._status.get("target_temperature")
 
     @property
-    def fan_mode(self):
+    def fan_mode(self) -> str | None:
         actual = self._status.get("fan_mode")
         return actual if actual in FAN_WRITE else None
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "operation_mode_raw": self._status.get("mode_raw"),
             "fan_speed_raw": self._status.get("fan_raw"),
@@ -86,7 +93,7 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
             "writes_enabled": self.coordinator.gateway.write_enabled,
         }
 
-    async def _write(self, command, value):
+    async def _write(self, command: str, value: Any) -> None:
         if not self.available:
             raise HomeAssistantError("Indoor unit unavailable; command not sent")
         try:
@@ -94,7 +101,7 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
         except (GatewayError, ModbusException, ValueError, OSError, TimeoutError) as err:
             raise HomeAssistantError(f"MINIMODBUS10 command failed: {err}") from err
 
-    async def async_set_hvac_mode(self, hvac_mode):
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         if hvac_mode == HVACMode.OFF:
             await self._write("power", False)
         elif hvac_mode.value in MODE_WRITE:
@@ -105,14 +112,14 @@ class MiniClimate(CoordinatorEntity, ClimateEntity):
             raise HomeAssistantError(f"Unsupported mode: {hvac_mode}")
         await self.coordinator.async_request_refresh()
 
-    async def async_turn_off(self):
+    async def async_turn_off(self) -> None:
         await self.async_set_hvac_mode(HVACMode.OFF)
 
-    async def async_set_fan_mode(self, fan_mode):
+    async def async_set_fan_mode(self, fan_mode: str) -> None:
         await self._write("fan", fan_mode)
         await self.coordinator.async_request_refresh()
 
-    async def async_set_temperature(self, **kwargs):
+    async def async_set_temperature(self, **kwargs: Any) -> None:
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             raise HomeAssistantError("Missing target temperature")
