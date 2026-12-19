@@ -190,7 +190,7 @@ Da Opzioni → «Mirror MQTT» l'integrazione può pubblicare le proprie entità
 
 ## Bus condiviso e letture a blocchi
 
-- Più voci di configurazione sulla stessa porta seriale o sullo stesso convertitore TCP condividono un solo client e si alternano richiesta per richiesta. Se la stessa seriale è usata con baud rate diversi vale il primo caricato.
+- Più voci di configurazione sulla stessa porta seriale o sullo stesso convertitore TCP condividono un solo client e si alternano richiesta per richiesta, anche con le altre integrazioni Modbus (VMF-E6, temperature collector, relè Waveshare). Se la stessa seriale è usata con baud rate diversi vale il primo caricato.
 - Le unità interne ed esterne vicine vengono lette con una sola richiesta. Il manuale ammette al massimo 127 word per lettura (5 unità interne per richiesta); le coil sono limitate a 128 bit per richiesta, perché il manuale non indica un massimo. Si leggono solo unità presenti secondo le coil di presenza e mai unità intermedie assenti.
 - Se il gateway rifiuta un blocco, le unità vengono rilette una a una e la dimensione massima del blocco si riduce. Un'unità che non risponde o un valore fuori range rendono non disponibili solo quell'unità o quel campo.
 - Il guadagno dipende dal tempo di risposta del gateway: va misurato sul campo confrontando la durata del ciclo prima e dopo.
