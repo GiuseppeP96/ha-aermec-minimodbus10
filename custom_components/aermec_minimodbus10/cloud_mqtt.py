@@ -47,6 +47,7 @@ OPT_PORT = "mqtt_port"
 OPT_CA = "mqtt_ca"
 OPT_CERT = "mqtt_cert"
 OPT_KEY = "mqtt_key"
+OPT_VERIFY = "mqtt_verify_server"
 OPT_USERNAME = "mqtt_username"
 OPT_PASSWORD = "mqtt_password"
 OPT_PREFIX = "mqtt_prefix"
@@ -73,6 +74,7 @@ class MqttSettings:
     ca: str = ""
     cert: str = ""
     key: str = ""
+    verify: bool = True
     username: str = ""
     password: str = ""
     prefix: str = DEFAULT_PREFIX
@@ -89,6 +91,7 @@ def settings_from_options(options: Mapping[str, Any]) -> MqttSettings | None:
         ca=str(options.get(OPT_CA, "")),
         cert=str(options.get(OPT_CERT, "")),
         key=str(options.get(OPT_KEY, "")),
+        verify=bool(options.get(OPT_VERIFY, True)),
         username=str(options.get(OPT_USERNAME, "")),
         password=str(options.get(OPT_PASSWORD, "")),
         prefix=str(options.get(OPT_PREFIX, DEFAULT_PREFIX)).strip("/") or DEFAULT_PREFIX,
@@ -110,6 +113,7 @@ def mqtt_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         vol.Optional(OPT_CA, default=defaults.get(OPT_CA, "")): text,
         vol.Optional(OPT_CERT, default=defaults.get(OPT_CERT, "")): text,
         vol.Optional(OPT_KEY, default=defaults.get(OPT_KEY, "")): text,
+        vol.Optional(OPT_VERIFY, default=defaults.get(OPT_VERIFY, True)): bool,
         vol.Optional(OPT_USERNAME, default=defaults.get(OPT_USERNAME, "")): text,
         vol.Optional(OPT_PASSWORD, default=defaults.get(OPT_PASSWORD, "")): password,
         vol.Optional(OPT_PREFIX, default=defaults.get(OPT_PREFIX, DEFAULT_PREFIX)): text,
@@ -188,6 +192,11 @@ async def async_withdraw(
 def _build_ssl_context(settings: MqttSettings) -> ssl.SSLContext:
     """Blocking: loads the certificate files. Run it in the executor."""
     context = ssl.create_default_context(cafile=settings.ca or None)
+    if not settings.verify:
+        # Encrypted, and the client still logs in with its certificate, but the
+        # broker's certificate is not checked (like reject_unauthorized: false).
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
     if settings.cert:
         context.load_cert_chain(settings.cert, settings.key or None)
     return context
@@ -256,13 +265,18 @@ class MqttLink:
         """
         try:
             context = await self._context()
-        except (OSError, ssl.SSLError):
+        except (OSError, ssl.SSLError) as err:
+            _LOGGER.warning("MQTT mirror: cannot load the certificate files: %s", err)
             return "mqtt_tls_error"
         try:
             async with self._make_client(context) as client:
                 for topic in topics:
                     await client.publish(topic, b"", qos=1, retain=True, timeout=10)
         except aiomqtt.MqttError as err:
+            _LOGGER.warning(
+                "MQTT mirror: connection to %s:%s failed: %s",
+                self.settings.host, self.settings.port, err,
+            )
             return _error_key(err)
         return None
 

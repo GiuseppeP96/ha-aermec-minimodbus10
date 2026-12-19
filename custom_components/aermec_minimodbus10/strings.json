@@ -200,6 +200,7 @@
           "mqtt_ca": "File del certificato CA",
           "mqtt_cert": "File del certificato client",
           "mqtt_key": "File della chiave privata client",
+          "mqtt_verify_server": "Verifica il certificato del broker",
           "mqtt_username": "Utente (facoltativo)",
           "mqtt_password": "Password (facoltativa)",
           "mqtt_prefix": "Prefisso dei topic",
@@ -210,7 +211,8 @@
           "mqtt_cert": "Percorso del certificato client usato per l'accesso.",
           "mqtt_key": "Percorso della chiave privata del certificato client.",
           "mqtt_prefix": "Base dei topic di stato e di comando.",
-          "mqtt_discovery_prefix": "Prefisso di discovery dell'Home Assistant remoto (predefinito homeassistant)."
+          "mqtt_discovery_prefix": "Prefisso di discovery dell'Home Assistant remoto (predefinito homeassistant).",
+          "mqtt_verify_server": "Consigliato. Disattivalo solo se il certificato del broker non è firmato dalla CA o non è emesso per il nome host (come reject_unauthorized: false in Zigbee2MQTT). La connessione resta cifrata, ma un server che si spaccia per il broker non verrebbe riconosciuto."
         }
       }
     },

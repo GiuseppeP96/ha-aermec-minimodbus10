@@ -200,6 +200,7 @@
           "mqtt_ca": "CA certificate file",
           "mqtt_cert": "Client certificate file",
           "mqtt_key": "Client private key file",
+          "mqtt_verify_server": "Verify the broker certificate",
           "mqtt_username": "Username (optional)",
           "mqtt_password": "Password (optional)",
           "mqtt_prefix": "Topic prefix",
@@ -210,7 +211,8 @@
           "mqtt_cert": "Path of the client certificate used to log in.",
           "mqtt_key": "Path of the private key of the client certificate.",
           "mqtt_prefix": "Base of the state and command topics.",
-          "mqtt_discovery_prefix": "Discovery prefix of the remote Home Assistant (default homeassistant)."
+          "mqtt_discovery_prefix": "Discovery prefix of the remote Home Assistant (default homeassistant).",
+          "mqtt_verify_server": "Recommended. Turn it off only if the broker certificate is not signed by the CA or not issued for the host name (like reject_unauthorized: false in Zigbee2MQTT). The connection stays encrypted, but a server impersonating the broker would not be detected."
         }
       }
     },
