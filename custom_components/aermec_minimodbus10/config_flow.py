@@ -6,11 +6,12 @@ from typing import Any
 
 import probatio as vol
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 
+from .cloud_mqtt import MqttOptionsFlow
 from .const import (
     DEFAULT_FAILURE_LIMIT,
     DEFAULT_RESCAN_EVERY,
@@ -72,13 +73,14 @@ def _gateway_unique_id(data: Mapping[str, Any]) -> str:
     return f'{data["transport"]}:{address}:{data["slave"]}'
 
 
-class MiniOptionsFlow(OptionsFlowWithReload):
+class MiniOptionsFlow(MqttOptionsFlow):
     """Tune the failure threshold and the rescan frequency from the UI."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_polling(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(
                 data={
+                    **self.config_entry.options,
                     OPT_FAILURE_LIMIT: int(user_input[OPT_FAILURE_LIMIT]),
                     OPT_RESCAN_EVERY: int(user_input[OPT_RESCAN_EVERY]),
                 }
@@ -92,7 +94,7 @@ class MiniOptionsFlow(OptionsFlowWithReload):
                 OPT_RESCAN_EVERY, default=options.get(OPT_RESCAN_EVERY, DEFAULT_RESCAN_EVERY)
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
         })
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="polling", data_schema=schema)
 
 
 class MiniModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):

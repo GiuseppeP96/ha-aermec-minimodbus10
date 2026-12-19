@@ -170,3 +170,25 @@ python -m pytest -q tests_ha --cov=custom_components/aermec_minimodbus10
 ```
 
 Copertura misurata dei soli `tests_ha`: VMF-E6 84%, MINIMODBUS10 66% (la logica dei gateway è coperta in più dagli unittest). Restano non coperti, tra l'altro, le entità con scritture abilitate e molte diramazioni d'errore. Non sostituiscono la prova su hardware reale.
+
+## Mirror MQTT per un Home Assistant remoto (opzionale)
+
+Da Opzioni → «Mirror MQTT» l'integrazione può pubblicare le proprie entità su un broker MQTT con TLS e accettare i comandi dal broker. Serve a replicare le entità su un Home Assistant remoto (per esempio in cloud) senza VPN.
+
+- Usa un **client MQTT proprio**, non l'integrazione MQTT di Home Assistant. In locale non occorre configurare MQTT e non si creano entità MQTT duplicate.
+- L'Home Assistant remoto deve avere l'integrazione MQTT collegata allo stesso broker, con lo stesso prefisso di discovery (predefinito `homeassistant`). Le entità compaiono da sole.
+- Accesso con certificato client (file CA, certificato e chiave sul filesystem dell'host locale); utente e password sono facoltativi. Il form verifica che i file esistano e che il broker risponda.
+- Sono replicate le entità abilitate di tipo sensor, binary_sensor, climate, switch, number, select e button. Le entità disabilitate di default vanno prima abilitate in locale.
+- I comandi ricevuti eseguono il servizio Home Assistant sull'entità locale, con gli stessi controlli di un comando dall'interfaccia: se le scritture sono disabilitate nella configurazione, il comando viene rifiutato. Sono accettati solo comandi per entità di questa voce.
+- Disponibilità: un topic con last-will segna offline tutte le entità remote se l'integrazione o la rete cade. I comandi non sono retained, quindi un comando inviato mentre l'integrazione è offline non viene eseguito al ritorno.
+- Se si sostituisce un bridge Node-RED con questo mirror, va spento il bridge per le stesse entità, altrimenti nel cloud compaiono doppie.
+- Disattivando il mirror (o cambiando broker o prefisso, o eliminando la voce) i topic retained vengono cancellati dal broker e le entità spariscono dall'Home Assistant remoto. Se il broker non è raggiungibile in quel momento resta un avviso nel log e i topic restano sul broker.
+- Gli identificativi coincidono con quelli del vecchio bridge Node-RED (`unique_id` `ha_bridge_<entity_id>` e `default_entity_id` uguale all'entity_id locale): nel cloud le entità mantengono lo stesso entity_id. I comandi retained vengono ignorati.
+- I certificati e la password sono salvati nelle opzioni della voce. Copiarli in backup richiede attenzione.
+
+## Bus condiviso e letture a blocchi
+
+- Più voci di configurazione sulla stessa porta seriale o sullo stesso convertitore TCP condividono un solo client e si alternano richiesta per richiesta. Se la stessa seriale è usata con baud rate diversi vale il primo caricato.
+- Le unità interne ed esterne vicine vengono lette con una sola richiesta. Il manuale ammette al massimo 127 word per lettura (5 unità interne per richiesta); le coil sono limitate a 128 bit per richiesta, perché il manuale non indica un massimo. Si leggono solo unità presenti secondo le coil di presenza e mai unità intermedie assenti.
+- Se il gateway rifiuta un blocco, le unità vengono rilette una a una e la dimensione massima del blocco si riduce. Un'unità che non risponde o un valore fuori range rendono non disponibili solo quell'unità o quel campo.
+- Il guadagno dipende dal tempo di risposta del gateway: va misurato sul campo confrontando la durata del ciclo prima e dopo.

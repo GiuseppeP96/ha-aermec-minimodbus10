@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 import logging
+from collections.abc import Callable
 from typing import Any
 
+from .modbus_line import ModbusLine
 from .protocol import (
     INDOOR_PRESENCE_COIL, OUTDOOR_PRESENCE_COIL,
     MAX_INDOOR_UNITS, MAX_OUTDOOR_UNITS, decode_indoor,
@@ -14,6 +15,33 @@ from .protocol import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# The gateway needs at least 5 ms between two requests (manual, note 37).
+MIN_GAP = 0.005
+
+
+# Protocol limits: 127 words per read (manual 4.5.5); coil reads are kept at the
+# 128 bits already used by the presence scan, since no maximum is documented.
+MAX_WORDS_PER_READ = 127
+MAX_COILS_PER_READ = 128
+INDOOR_WORD_STRIDE, INDOOR_COIL_STRIDE = 25, 64
+OUTDOOR_WORD_STRIDE, OUTDOOR_COIL_STRIDE = 10, 48
+
+
+def group_units(units: list[int], stride: int, used: int, limit: int, max_units: int) -> list[list[int]]:
+    """Group consecutive unit numbers so one read spans at most `limit` items."""
+    blocks: list[list[int]] = []
+    for unit in sorted(set(units)):
+        if (
+            blocks
+            and unit == blocks[-1][-1] + 1
+            and len(blocks[-1]) < max_units
+            and stride * (unit - blocks[-1][0]) + used <= limit
+        ):
+            blocks[-1].append(unit)
+        else:
+            blocks.append([unit])
+    return blocks
 
 
 class GatewayError(Exception):
@@ -25,15 +53,22 @@ class GatewayResponseError(GatewayError):
 
 
 class Gateway:
-    def __init__(self, client: Any, slave: int, write_enabled: bool = False) -> None:
+    def __init__(
+        self, client: Any, slave: int, write_enabled: bool = False, line: ModbusLine | None = None
+    ) -> None:
         if not 1 <= slave <= 247:
             raise ValueError("Modbus address must be 1..247")
-        self._client_factory: Callable[[], Any] | None = client if callable(client) else None
-        self.client: Any = None if self._client_factory else client
+        # `line` is shared by every gateway on the same physical bus.
+        self.line = line if line is not None else ModbusLine(client)
         self.slave = slave
         self.write_enabled = write_enabled
         self.lock = asyncio.Lock()
-        self._last_request_end: float | None = None
+        # Largest accepted number of units per request, learned when a block is refused.
+        self._block_units: dict[str, int] = {}
+
+    @property
+    def client(self) -> Any:
+        return self.line.client
 
     async def _request(
         self, method: str, address: int, *, count: int | None = None, values: list[Any] | None = None
@@ -44,27 +79,27 @@ class Gateway:
         if values is not None:
             kwargs["values"] = values
         loop = asyncio.get_running_loop()
-        try:
-            if self._last_request_end is not None:
-                delay = 0.005 - (loop.time() - self._last_request_end)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-            if self.client is None:
-                assert self._client_factory is not None
-                self.client = self._client_factory()
-            if not self.client.connected and not await self.client.connect():
-                raise GatewayError("Could not connect")
-            response = await getattr(self.client, method)(address, **kwargs)
-            if response is None:
-                raise GatewayError(f"{method} at {address}: no response")
-        except asyncio.CancelledError:
-            self.close()
-            raise
-        except Exception as err:
-            self.close()
-            raise GatewayError(f"{method} at {address}: {err}") from err
-        finally:
-            self._last_request_end = loop.time()
+        line = self.line
+        async with line.lock:
+            try:
+                if line.last_end is not None:
+                    delay = MIN_GAP - (loop.time() - line.last_end)
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                client = line.get_client()
+                if not client.connected and not await client.connect():
+                    raise GatewayError("Could not connect")
+                response = await getattr(client, method)(address, **kwargs)
+                if response is None:
+                    raise GatewayError(f"{method} at {address}: no response")
+            except asyncio.CancelledError:
+                line.discard()
+                raise
+            except Exception as err:
+                line.discard()
+                raise GatewayError(f"{method} at {address}: {err}") from err
+            finally:
+                line.last_end = loop.time()
         if response.isError():
             raise GatewayResponseError(f"{method} at {address}: {response}")
         return response
@@ -94,18 +129,71 @@ class Gateway:
                 return False
             return True
 
+    async def _read_grouped(
+        self, key: str, method: str, attribute: str, units: list[int],
+        address: Callable[[int], int], stride: int, used: int, limit: int,
+    ) -> dict[int, list[Any] | None]:
+        """Read the same fields of many units with as few requests as possible.
+
+        Consecutive units sit `stride` words (or coils) apart and only the first
+        `used` of each are needed, so neighbouring units are read in one request
+        of at most `limit` items. A refused block is retried unit by unit: units
+        that do not answer get None, and if every unit answers alone the block
+        size is not accepted by the gateway and the limit shrinks for good.
+        """
+        result: dict[int, list[Any] | None] = {}
+        for block in group_units(units, stride, used, limit, self._block_units.get(key, 1 << 30)):
+            first = block[0]
+            span = stride * (block[-1] - first) + used
+            try:
+                response = await self._request(method, address(first), count=span)
+                data = list(getattr(response, attribute))
+                if len(data) < span:
+                    raise ValueError("Incomplete block response")
+                for unit in block:
+                    offset = stride * (unit - first)
+                    result[unit] = data[offset:offset + used]
+                continue
+            except (GatewayResponseError, ValueError) as err:
+                if len(block) == 1:
+                    _LOGGER.warning("Unit %s: %s", first, err)
+                    result[first] = None
+                    continue
+                _LOGGER.debug("Block %s..%s refused, reading unit by unit: %s", first, block[-1], err)
+            answered = 0
+            for unit in block:
+                try:
+                    response = await self._request(method, address(unit), count=used)
+                    data = list(getattr(response, attribute))
+                    result[unit] = data[:used] if len(data) >= used else None
+                except (GatewayResponseError, ValueError) as err:
+                    _LOGGER.warning("Unit %s: %s", unit, err)
+                    result[unit] = None
+                answered += result[unit] is not None
+            if answered == len(block):
+                self._block_units[key] = len(block) - 1
+                _LOGGER.info("Gateway refuses blocks of %s units for %s; using %s", len(block), key, len(block) - 1)
+        return result
+
     async def update(self, indoors: list[int], outdoors: list[int]) -> dict[str, Any]:
         """Return one coherent snapshot; never retain stale values on failure."""
         async with self.lock:
             result: dict[str, Any] = {"indoor": {}, "outdoor": {}, "limits": {}}
+            regs = await self._read_grouped(
+                "indoor_words", "read_holding_registers", "registers", indoors,
+                lambda u: indoor_word(u, 102), INDOOR_WORD_STRIDE, 17, MAX_WORDS_PER_READ,
+            )
+            coils = await self._read_grouped(
+                "indoor_coils", "read_coils", "bits", indoors,
+                lambda u: indoor_coil(u, 309), INDOOR_COIL_STRIDE, 11, MAX_COILS_PER_READ,
+            )
             for unit in indoors:
                 try:
-                    r = await self._request("read_holding_registers", indoor_word(unit, 102), count=17)
-                    status = decode_indoor(r.registers)
-                    c = await self._request("read_coils", indoor_coil(unit, 309), count=11)
-                    if len(c.bits) < 11:
-                        raise ValueError("Incomplete indoor diagnostic response")
-                    status.update(communication_error=c.bits[0], general_error=c.bits[10])
+                    words, bits = regs[unit], coils[unit]
+                    if words is None or bits is None:
+                        raise ValueError("no usable response")
+                    status = decode_indoor(words)
+                    status.update(communication_error=bits[0], general_error=bits[10])
                     result["indoor"][unit] = status
                     if self.write_enabled:
                         try:
@@ -117,28 +205,35 @@ class Gateway:
                 except (GatewayResponseError, ValueError, IndexError) as err:
                     _LOGGER.warning("Indoor unit %s update failed: %s", unit, err)
                     continue
+            out_regs = await self._read_grouped(
+                "outdoor_words", "read_holding_registers", "registers", outdoors,
+                lambda s: outdoor_word(s, 3303), OUTDOOR_WORD_STRIDE, 6, MAX_WORDS_PER_READ,
+            )
+            out_coils = await self._read_grouped(
+                "outdoor_coils", "read_coils", "bits", outdoors,
+                lambda s: outdoor_coil(s, 8488), OUTDOOR_COIL_STRIDE, 12, MAX_COILS_PER_READ,
+            )
             for system in outdoors:
                 try:
-                    r = await self._request("read_holding_registers", outdoor_word(system, 3303), count=6)
-                    c = await self._request("read_coils", outdoor_coil(system, 8488), count=12)
-                    if len(r.registers) < 6 or len(c.bits) < 12:
-                        raise ValueError("Incomplete outdoor response")
-                    t = signed_tenths(r.registers[4])
+                    r, c = out_regs[system], out_coils[system]
+                    if r is None or c is None:
+                        raise ValueError("no usable response")
+                    t = signed_tenths(r[4])
                     result["outdoor"][system] = {
-                        "running_indoor_count": r.registers[0],
-                        "system_mode": r.registers[3],
+                        "running_indoor_count": r[0] if 0 <= r[0] <= MAX_INDOOR_UNITS else None,
+                        "system_mode": r[3],
                         "ambient_temperature": t if -35 <= t <= 155 else None,
-                        "emergency_mode": r.registers[5],
-                        "communication_error": c.bits[0],
-                        "refrigerant_loss": c.bits[1],
-                        "board_communication_error": c.bits[2],
-                        "phase_sequence_protection": c.bits[3],
-                        "shutdown_failure": c.bits[9],
-                        "unit_communication_error": c.bits[10],
-                        "compressor_running": c.bits[6],
-                        "general_error": c.bits[7],
-                        "gateway_communication_error": c.bits[8],
-                        "defrosting": c.bits[11],
+                        "emergency_mode": r[5],
+                        "communication_error": c[0],
+                        "refrigerant_loss": c[1],
+                        "board_communication_error": c[2],
+                        "phase_sequence_protection": c[3],
+                        "shutdown_failure": c[9],
+                        "unit_communication_error": c[10],
+                        "compressor_running": c[6],
+                        "general_error": c[7],
+                        "gateway_communication_error": c[8],
+                        "defrosting": c[11],
                     }
                 except (GatewayResponseError, ValueError, IndexError) as err:
                     _LOGGER.warning("Outdoor system %s update failed: %s", system, err)
@@ -292,11 +387,4 @@ class Gateway:
             await self._request("write_registers", indoor_word(unit, word), values=[raw])
 
     def close(self) -> None:
-        if self.client is not None:
-            client = self.client
-            if self._client_factory is not None:
-                self.client = None
-            try:
-                client.close()
-            except Exception:
-                _LOGGER.debug("Error closing Modbus client", exc_info=True)
+        self.line.discard()

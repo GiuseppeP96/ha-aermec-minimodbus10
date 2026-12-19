@@ -172,6 +172,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "Options",
+        "menu_options": {
+          "polling": "Polling",
+          "mqtt": "MQTT mirror for a remote Home Assistant"
+        }
+      },
+      "polling": {
         "title": "Polling parameters",
         "description": "Tune how many failed cycles suspend polling and how often unit presence is re-read.",
         "data": {
@@ -182,7 +189,38 @@
           "failure_limit": "After this many fully failed cycles polling is suspended and automatic recovery starts.",
           "rescan_every": "Low values detect new units sooner but add bus traffic."
         }
+      },
+      "mqtt": {
+        "title": "MQTT mirror",
+        "description": "Publishes the entities of this entry with MQTT discovery and accepts their commands, using its own TLS connection. The local MQTT integration is not used and creates no entities.",
+        "data": {
+          "mqtt_enabled": "Enable the MQTT mirror",
+          "mqtt_host": "Broker host",
+          "mqtt_port": "Broker port",
+          "mqtt_ca": "CA certificate file",
+          "mqtt_cert": "Client certificate file",
+          "mqtt_key": "Client private key file",
+          "mqtt_username": "Username (optional)",
+          "mqtt_password": "Password (optional)",
+          "mqtt_prefix": "Topic prefix",
+          "mqtt_discovery_prefix": "Discovery prefix"
+        },
+        "data_description": {
+          "mqtt_ca": "Path on the Home Assistant host, for example /config/certs/ca.crt. Leave empty to use the system certificates.",
+          "mqtt_cert": "Path of the client certificate used to log in.",
+          "mqtt_key": "Path of the private key of the client certificate.",
+          "mqtt_prefix": "Base of the state and command topics.",
+          "mqtt_discovery_prefix": "Discovery prefix of the remote Home Assistant (default homeassistant)."
+        }
       }
+    },
+    "error": {
+      "mqtt_host_required": "Enter the broker host.",
+      "mqtt_file_not_found": "A certificate file was not found on this host.",
+      "mqtt_cert_and_key": "Client certificate and key must be set together.",
+      "mqtt_tls_error": "The certificate files could not be loaded.",
+      "mqtt_refused": "The broker refused the login.",
+      "mqtt_cannot_connect": "The broker is not reachable: check host, port and certificates."
     }
   },
   "issues": {

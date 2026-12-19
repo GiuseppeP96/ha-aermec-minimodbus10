@@ -172,6 +172,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "Opzioni",
+        "menu_options": {
+          "polling": "Polling",
+          "mqtt": "Mirror MQTT per un Home Assistant remoto"
+        }
+      },
+      "polling": {
         "title": "Parametri di polling",
         "description": "Regola la soglia di cicli falliti prima della sospensione e ogni quanti cicli rileggere la presenza delle unità.",
         "data": {
@@ -182,7 +189,38 @@
           "failure_limit": "Dopo questo numero di cicli interamente falliti il polling si sospende e parte il recupero automatico.",
           "rescan_every": "Valori bassi rilevano prima le unità nuove ma aumentano il traffico sul bus."
         }
+      },
+      "mqtt": {
+        "title": "Mirror MQTT",
+        "description": "Pubblica le entità di questa voce con la discovery MQTT e accetta i relativi comandi, con una connessione TLS propria. L'integrazione MQTT locale non viene usata e non crea entità.",
+        "data": {
+          "mqtt_enabled": "Abilita il mirror MQTT",
+          "mqtt_host": "Host del broker",
+          "mqtt_port": "Porta del broker",
+          "mqtt_ca": "File del certificato CA",
+          "mqtt_cert": "File del certificato client",
+          "mqtt_key": "File della chiave privata client",
+          "mqtt_username": "Utente (facoltativo)",
+          "mqtt_password": "Password (facoltativa)",
+          "mqtt_prefix": "Prefisso dei topic",
+          "mqtt_discovery_prefix": "Prefisso di discovery"
+        },
+        "data_description": {
+          "mqtt_ca": "Percorso sull'host di Home Assistant, ad esempio /config/certs/ca.crt. Se vuoto usa i certificati di sistema.",
+          "mqtt_cert": "Percorso del certificato client usato per l'accesso.",
+          "mqtt_key": "Percorso della chiave privata del certificato client.",
+          "mqtt_prefix": "Base dei topic di stato e di comando.",
+          "mqtt_discovery_prefix": "Prefisso di discovery dell'Home Assistant remoto (predefinito homeassistant)."
+        }
       }
+    },
+    "error": {
+      "mqtt_host_required": "Inserisci l'host del broker.",
+      "mqtt_file_not_found": "Un file di certificato non è stato trovato su questo host.",
+      "mqtt_cert_and_key": "Certificato e chiave client vanno indicati insieme.",
+      "mqtt_tls_error": "Impossibile caricare i file dei certificati.",
+      "mqtt_refused": "Il broker ha rifiutato l'accesso.",
+      "mqtt_cannot_connect": "Il broker non è raggiungibile: verifica host, porta e certificati."
     }
   },
   "issues": {

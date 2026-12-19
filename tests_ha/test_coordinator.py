@@ -198,6 +198,10 @@ async def test_options_change_failure_limit(hass, entry, client):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "polling"}
+    )
+    assert result["step_id"] == "polling"
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"failure_limit": 2, "rescan_every": 3}
     )
     assert result["type"].name == "CREATE_ENTRY"

@@ -58,8 +58,11 @@ selector = types.ModuleType("homeassistant.helpers.selector")
 selector.NumberSelector = NumberSelector
 selector.NumberSelectorConfig = lambda **kwargs: kwargs
 selector.NumberSelectorMode = types.SimpleNamespace(BOX="box")
+cloud_mqtt = types.ModuleType("_aermec_flow_test.cloud_mqtt")
+cloud_mqtt.MqttOptionsFlow = config_entries.OptionsFlowWithReload
 stubs = {
     "_aermec_flow_test": package,
+    "_aermec_flow_test.cloud_mqtt": cloud_mqtt,
     "probatio": vol,
     "homeassistant": types.ModuleType("homeassistant"),
     "homeassistant.config_entries": config_entries,
