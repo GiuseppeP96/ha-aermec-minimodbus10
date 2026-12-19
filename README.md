@@ -185,6 +185,7 @@ Da Opzioni → «Mirror MQTT» l'integrazione può pubblicare le proprie entità
 - Se si sostituisce un bridge Node-RED con questo mirror, va spento il bridge per le stesse entità, altrimenti nel cloud compaiono doppie.
 - Disattivando il mirror (o cambiando broker o prefisso, o eliminando la voce) i topic retained vengono cancellati dal broker e le entità spariscono dall'Home Assistant remoto. Se il broker non è raggiungibile in quel momento resta un avviso nel log e i topic restano sul broker.
 - Gli identificativi coincidono con quelli del vecchio bridge Node-RED (`unique_id` `ha_bridge_<entity_id>` e `default_entity_id` uguale all'entity_id locale): nel cloud le entità mantengono lo stesso entity_id. I comandi retained vengono ignorati.
+- Le modifiche fatte in locale si propagano subito al cloud, anche dopo l'attivazione del mirror: nome dell'entità, nome del dispositivo, disabilitazione o eliminazione (l'entità sparisce dal cloud). Le modifiche fatte mentre il mirror è spento vengono applicate alla riconnessione successiva. Cambiare l'entity_id locale crea invece un'entità nuova nel cloud, perché l'identificativo remoto deriva dall'entity_id (compatibilità con il vecchio bridge Node-RED): la cronologia e le personalizzazioni fatte nel cloud su quella entità vanno perse. Un nome personalizzato nel cloud ha la precedenza su quello inviato dal locale.
 - I certificati e la password sono salvati nelle opzioni della voce. Copiarli in backup richiede attenzione.
 
 ## Bus condiviso e letture a blocchi

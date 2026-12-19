@@ -403,6 +403,9 @@ class EntityMirror:
         self._unsub.append(
             self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_updated)
         )
+        self._unsub.append(
+            self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._device_updated)
+        )
         await self.link.async_start()
 
     @property
@@ -458,11 +461,23 @@ class EntityMirror:
 
     @callback
     def _resync(self) -> None:
-        """After (re)connecting: announce everything and publish every state."""
+        """After (re)connecting: announce everything, publish every state, drop the rest.
+
+        Entities disabled, removed or renamed while the mirror was not running still
+        have retained topics on the broker: anything published before that does not
+        belong to a current entity is cleared.
+        """
+        previous = self._topics
+        self._topics = set()
         self._published.clear()
+        self._announced.clear()
+        self._with_state.clear()
         for entry in self._entries():
             self._announce(entry)
             self._publish_state(entry)
+        for topic in sorted(previous - self._topics):
+            self.link.publish(topic, "", retain=True)
+        self._store.async_delay_save(lambda: {"topics": sorted(self._topics)}, 10)
 
     def _device_info(self, entry: er.RegistryEntry) -> dict[str, Any] | None:
         if entry.device_id is None:
@@ -632,6 +647,16 @@ class EntityMirror:
         self._announce(entry)
         self._published.pop(entry.id, None)
         self._publish_state(entry)
+
+    @callback
+    def _device_updated(self, event: Event[Any]) -> None:
+        """A renamed device (or new manufacturer/model) is announced again with its entities."""
+        if event.data["action"] != "update" or not self.link.connected:
+            return
+        device_id = event.data["device_id"]
+        for entry in self._entries():
+            if entry.device_id == device_id:
+                self._announce(entry)
 
     def _withdraw_missing(self) -> None:
         """Delete the announcement of entities that were removed or disabled."""
