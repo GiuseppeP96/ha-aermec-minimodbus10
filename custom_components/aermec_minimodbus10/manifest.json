@@ -12,7 +12,7 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/GiuseppeP96/ha-aermec-minimodbus10/issues",
   "requirements": [
-    "paho-mqtt>=2.1.0",
+    "aiomqtt>=2.5.1",
     "pymodbus>=3.13.1"
   ],
   "version": "0.6.0"

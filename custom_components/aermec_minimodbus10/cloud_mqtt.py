@@ -14,6 +14,7 @@ copies inside the integrations.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import json
@@ -23,6 +24,7 @@ import re
 import ssl
 from typing import Any
 
+import aiomqtt
 import probatio as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -55,6 +57,9 @@ DEFAULT_PREFIX = "ha_bridge"
 DEFAULT_DISCOVERY = "homeassistant"
 
 MIRRORS_KEY = "cloud_mqtt_mirrors"
+
+# Seconds between reconnect attempts: doubles from the first value up to the second.
+RECONNECT_DELAY = (1.0, 120.0)
 
 MIRRORED_DOMAINS = frozenset(
     {"sensor", "binary_sensor", "climate", "switch", "number", "button", "select"}
@@ -127,10 +132,7 @@ async def async_validate_mqtt(hass: HomeAssistant, options: Mapping[str, Any]) -
     settings = settings_from_options(options)
     assert settings is not None
     link = MqttLink(hass, settings, "ha_bridge_test", "ha_bridge_test/availability", announce=False)
-    try:
-        return await link.async_test()
-    finally:
-        await link.async_stop()
+    return await link.async_test()
 
 
 class MqttOptionsFlow(OptionsFlowWithReload):
@@ -168,23 +170,19 @@ async def async_withdraw(
     """
     store: Store[dict[str, list[str]]] = Store(hass, 1, f"{namespace}_cloud_mqtt_{entry_id}")
     topics = set((await store.async_load() or {}).get("topics", []))
-    running = hass.data.get(MIRRORS_KEY, {}).get(entry_id)
-    if running is not None:  # its newest topics may not be on disk yet
-        topics |= running._topics
+    running: EntityMirror | None = hass.data.get(MIRRORS_KEY, {}).get(entry_id)
+    if running is not None:
+        # Stop it first, so it cannot publish again after the cleanup.
+        topics |= running.topics
+        await running.async_stop(say_offline=False)
     node = f"{namespace}_{entry_id}"
     topics.add(f"{settings.prefix}/{node}/availability")
     link = MqttLink(hass, settings, f"ha_bridge_clear_{node}", f"{settings.prefix}/{node}/availability",
                     announce=False)
-    try:
-        if error := await link.async_test():
-            _LOGGER.warning("MQTT mirror: broker unreachable (%s); remote entities were not removed", error)
-            return
-        if not await link.async_clear(sorted(topics)):
-            _LOGGER.warning("MQTT mirror: not every retained topic could be cleared")
-            return
-        await store.async_remove()
-    finally:
-        await link.async_stop()
+    if error := await link.async_clear(sorted(topics)):
+        _LOGGER.warning("MQTT mirror: %s; remote entities were not removed", error)
+        return
+    await store.async_remove()
 
 
 def _build_ssl_context(settings: MqttSettings) -> ssl.SSLContext:
@@ -195,8 +193,14 @@ def _build_ssl_context(settings: MqttSettings) -> ssl.SSLContext:
     return context
 
 
+def _error_key(err: Exception) -> str:
+    if isinstance(err, aiomqtt.MqttCodeError) and err.rc not in (None, 0):
+        return "mqtt_refused"
+    return "mqtt_cannot_connect"
+
+
 class MqttLink:
-    """paho client with reconnect, last-will availability and a thread-safe bridge to the loop."""
+    """asyncio MQTT client (aiomqtt) with reconnect, ordered publishing and last-will availability."""
 
     def __init__(
         self,
@@ -216,120 +220,132 @@ class MqttLink:
         self._on_connected = on_connected
         self._on_message = on_message
         self._subscriptions = subscriptions
-        self._announce_presence = announce
-        self._client: Any = None
+        self.announce = announce
         self.connected = False
-        self._connected_event = asyncio.Event()
-        self._failure: str | None = None
+        self._client: aiomqtt.Client | None = None
+        self._queue: asyncio.Queue[tuple[str, str | bytes, bool]] = asyncio.Queue()
+        self._task: asyncio.Task[None] | None = None
+        self._logged_down = False
 
-    def _create_client(self) -> Any:
-        import paho.mqtt.client as mqtt
+    def _make_client(self, context: ssl.SSLContext) -> aiomqtt.Client:
+        will = (
+            aiomqtt.Will(self.availability_topic, "offline", qos=1, retain=True)
+            if self.announce else None
+        )
+        return aiomqtt.Client(
+            self.settings.host, self.settings.port,
+            username=self.settings.username or None,
+            password=self.settings.password or None,
+            identifier=self.client_id, will=will, keepalive=60, timeout=10,
+            tls_context=context,
+        )
 
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.client_id)
-        if self.settings.username:
-            client.username_pw_set(self.settings.username, self.settings.password or None)
-        if self._announce_presence:
-            client.will_set(self.availability_topic, "offline", qos=1, retain=True)
-        client.reconnect_delay_set(min_delay=1, max_delay=120)
-        client.on_connect = self._paho_connect
-        client.on_disconnect = self._paho_disconnect
-        client.on_message = self._paho_message
-        return client
+    async def _context(self) -> ssl.SSLContext:
+        return await self.hass.async_add_executor_job(_build_ssl_context, self.settings)
 
-    # paho callbacks run in the paho thread.
-    def _paho_connect(self, client: Any, _userdata: Any, _flags: Any, reason: Any, _props: Any = None) -> None:
-        if getattr(reason, "is_failure", False):
-            self._failure = f"refused: {reason}"
-            _LOGGER.warning("MQTT broker refused the connection: %s", reason)
-            return
-        for topic in self._subscriptions:
-            client.subscribe(topic, qos=1)
-        if self._announce_presence:
-            client.publish(self.availability_topic, "online", qos=1, retain=True)
-        self.hass.loop.call_soon_threadsafe(self._connected)
+    # --- one-shot operations (config flow, cleanup) -----------------------------
 
-    def _paho_disconnect(self, *_args: Any) -> None:
-        self.hass.loop.call_soon_threadsafe(self._disconnected)
-
-    def _paho_message(self, _client: Any, _userdata: Any, message: Any) -> None:
-        if self._on_message is not None:
-            self.hass.loop.call_soon_threadsafe(
-                self._on_message, message.topic, bytes(message.payload), bool(message.retain)
-            )
-
-    @callback
-    def _connected(self) -> None:
-        self.connected = True
-        self._connected_event.set()
-        if self._on_connected is not None:
-            self._on_connected()
-
-    @callback
-    def _disconnected(self) -> None:
-        self.connected = False
-        self._connected_event.clear()
-
-    async def _async_connect(self) -> None:
-        self._client = self._create_client()
-        context = await self.hass.async_add_executor_job(_build_ssl_context, self.settings)
-        self._client.tls_set_context(context)
-        self._client.connect_async(self.settings.host, self.settings.port, keepalive=60)
-        self._client.loop_start()
-
-    async def async_start(self) -> None:
-        """Start connecting in the background; reconnects are automatic."""
-        await self._async_connect()
-
-    async def async_test(self, timeout: float = 8) -> str | None:
+    async def async_test(self) -> str | None:
         """Connect once and return None, or an error key."""
+        return await self.async_clear([])
+
+    async def async_clear(self, topics: list[str]) -> str | None:
+        """Connect, publish an empty retained payload on every topic, disconnect.
+
+        Returns None on success, otherwise an error key.
+        """
         try:
-            await self._async_connect()
+            context = await self._context()
         except (OSError, ssl.SSLError):
             return "mqtt_tls_error"
         try:
-            async with asyncio.timeout(timeout):
-                await self._connected_event.wait()
-        except TimeoutError:
-            return "mqtt_refused" if self._failure else "mqtt_cannot_connect"
+            async with self._make_client(context) as client:
+                for topic in topics:
+                    await client.publish(topic, b"", qos=1, retain=True, timeout=10)
+        except aiomqtt.MqttError as err:
+            return _error_key(err)
         return None
 
+    # --- long-running session ---------------------------------------------------
+
+    async def async_start(self) -> None:
+        """Start the background session; it reconnects on its own."""
+        context = await self._context()
+        self._task = self.hass.async_create_background_task(
+            self._run(context), f"MQTT mirror {self.client_id}"
+        )
+
+    async def _run(self, context: ssl.SSLContext) -> None:
+        delay = RECONNECT_DELAY[0]
+        while True:
+            try:
+                await self._session(self._make_client(context))
+                delay = RECONNECT_DELAY[0]
+            except aiomqtt.MqttError as err:
+                if not self._logged_down:
+                    _LOGGER.warning("MQTT mirror: broker %s unreachable: %s", self.settings.host, err)
+                    self._logged_down = True
+            finally:
+                self.connected = False
+                self._client = None
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RECONNECT_DELAY[1])
+
+    async def _session(self, client: aiomqtt.Client) -> None:
+        async with client:
+            if self.announce:
+                await client.publish(self.availability_topic, "online", qos=1, retain=True)
+            for topic in self._subscriptions:
+                await client.subscribe(topic, qos=1)
+            if self._logged_down:
+                _LOGGER.info("MQTT mirror: connected again to %s", self.settings.host)
+                self._logged_down = False
+            # Anything queued while offline is stale: the resync below republishes it.
+            self._queue = asyncio.Queue()
+            self._client = client
+            self.connected = True
+            if self._on_connected is not None:
+                self._on_connected()
+            sender = asyncio.create_task(self._send(client))
+            try:
+                async for message in client.messages:
+                    if self._on_message is not None:
+                        payload = message.payload
+                        raw = payload if isinstance(payload, bytes) else str(payload or "").encode()
+                        self._on_message(message.topic.value, raw, bool(message.retain))
+            finally:
+                sender.cancel()
+
+    async def _send(self, client: aiomqtt.Client) -> None:
+        while True:
+            topic, payload, retain = await self._queue.get()
+            await client.publish(topic, payload, qos=1, retain=retain)
+
     def publish(self, topic: str, payload: str | bytes, retain: bool = False) -> None:
-        """Publish only while connected: a full resync follows every reconnect."""
-        if self._client is not None and self.connected:
-            self._client.publish(topic, payload, qos=1, retain=retain)
-
-    async def async_clear(self, topics: list[str]) -> bool:
-        """Publish an empty retained payload on every topic and wait for the broker."""
-        client = self._client
-        if client is None or not self.connected:
-            return False
-
-        def _clear() -> bool:
-            infos = [client.publish(topic, b"", qos=1, retain=True) for topic in topics]
-            for info in infos:
-                info.wait_for_publish(5)
-            return all(info.is_published() for info in infos)
-
-        return bool(await self.hass.async_add_executor_job(_clear))
+        """Queue a message while connected; a full resync follows every reconnect."""
+        if self.connected:
+            self._queue.put_nowait((topic, payload, retain))
 
     async def async_stop(self) -> None:
-        client, self._client = self._client, None
-        if client is None:
+        """Flush the queue, mark the node offline and disconnect."""
+        task, self._task = self._task, None
+        if task is None:
             return
-        say_offline = self.connected and self._announce_presence
+        client = self._client
+        if client is not None and self.connected:
+            try:
+                async with asyncio.timeout(5):
+                    while not self._queue.empty():
+                        topic, payload, retain = self._queue.get_nowait()
+                        await client.publish(topic, payload, qos=1, retain=retain)
+                    if self.announce:
+                        await client.publish(self.availability_topic, "offline", qos=1, retain=True)
+            except (aiomqtt.MqttError, TimeoutError) as err:
+                _LOGGER.debug("MQTT mirror: final publish failed: %s", err)
         self.connected = False
-
-        def _stop() -> None:
-            if say_offline:
-                client.publish(self.availability_topic, "offline", qos=1, retain=True).wait_for_publish(2)
-            client.disconnect()
-            client.loop_stop()
-
-        await self.hass.async_add_executor_job(_stop)
-
-
-def _entity_attrs(state: Any, keys: tuple[str, ...]) -> dict[str, Any]:
-    return {key: state.attributes[key] for key in keys if key in state.attributes}
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 class EntityMirror:
@@ -368,12 +384,21 @@ class EntityMirror:
         )
         await self.link.async_start()
 
-    async def async_stop(self) -> None:
+    @property
+    def topics(self) -> set[str]:
+        """Every retained topic this mirror has published."""
+        return set(self._topics)
+
+    async def async_stop(self, say_offline: bool = True) -> None:
         for unsub in self._unsub:
             unsub()
         self._unsub.clear()
-        self.hass.data.get(MIRRORS_KEY, {}).pop(self.entry.entry_id, None)
+        if self.hass.data.get(MIRRORS_KEY, {}).get(self.entry.entry_id) is not self:
+            return  # already stopped
+        del self.hass.data[MIRRORS_KEY][self.entry.entry_id]
         await self._store.async_save({"topics": sorted(self._topics)})
+        if not say_offline:
+            self.link.announce = False
         await self.link.async_stop()
 
     def _remember(self, *topics: str) -> None:
