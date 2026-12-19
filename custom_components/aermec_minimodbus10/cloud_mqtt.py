@@ -366,10 +366,17 @@ class EntityMirror:
     """Announce, publish and accept commands for the entities of one config entry."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry[Any], namespace: str, settings: MqttSettings
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry[Any],
+        namespace: str,
+        settings: MqttSettings,
+        excluded_translation_keys: frozenset[str] = frozenset(),
     ) -> None:
         self.hass = hass
         self.entry = entry
+        # Entities the integration keeps local (for example calibration settings).
+        self.excluded = excluded_translation_keys
         node = f"{namespace}_{entry.entry_id}"
         self.node = node
         self.base = f"{settings.prefix}/{node}"
@@ -422,20 +429,27 @@ class EntityMirror:
 
     # --- registry helpers ------------------------------------------------------
 
+    def _mirrored(self, entry: er.RegistryEntry | None) -> bool:
+        """Only enabled entities of this config entry, of a supported domain, not excluded."""
+        return (
+            entry is not None
+            and entry.config_entry_id == self.entry.entry_id
+            and entry.domain in MIRRORED_DOMAINS
+            and entry.disabled_by is None
+            and entry.translation_key not in self.excluded
+        )
+
     def _entries(self) -> list[er.RegistryEntry]:
         registry = er.async_get(self.hass)
         return [
             e for e in er.async_entries_for_config_entry(registry, self.entry.entry_id)
-            if e.domain in MIRRORED_DOMAINS and e.disabled_by is None
+            if self._mirrored(e)
         ]
 
     def _entry_by_id(self, reg_id: str) -> er.RegistryEntry | None:
         entry = er.async_get(self.hass).async_get(reg_id)
-        if entry is None or entry.config_entry_id != self.entry.entry_id:
-            return None  # only entities of this config entry can be commanded
-        if entry.domain not in MIRRORED_DOMAINS or entry.disabled_by is not None:
-            return None
-        return entry
+        # Only mirrored entities of this config entry can be commanded.
+        return entry if entry is not None and self._mirrored(entry) else None
 
     def _topic(self, reg_id: str, suffix: str) -> str:
         return f"{self.base}/{reg_id}/{suffix}"
@@ -594,7 +608,7 @@ class EntityMirror:
         if entity_id.split(".", 1)[0] not in MIRRORED_DOMAINS or not self.link.connected:
             return
         entry = er.async_get(self.hass).async_get(entity_id)
-        if entry and entry.config_entry_id == self.entry.entry_id and entry.disabled_by is None:
+        if entry is not None and self._mirrored(entry):
             if entry.id not in self._with_state:
                 self._announce(entry)  # capabilities are complete only once a state exists
             self._publish_state(entry)
@@ -610,10 +624,10 @@ class EntityMirror:
         entry = reg.async_get(entity_id) if entity_id else None
         if entry is None or entry.config_entry_id != self.entry.entry_id:
             return
-        if entry.domain not in MIRRORED_DOMAINS or not self.link.connected:
+        if not self.link.connected:
             return
-        if entry.disabled_by is not None:
-            self._withdraw_missing()
+        if not self._mirrored(entry):
+            self._withdraw_missing()  # disabled, or no longer mirrored
             return
         self._announce(entry)
         self._published.pop(entry.id, None)
